@@ -11,6 +11,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local Nights = require(Shared:WaitForChild("Nights"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Strings = require(Shared:WaitForChild("Strings"))
+local ModalInput = require(script.Parent.Parent.ModalInput)
 
 local RulesController = {}
 
@@ -165,7 +166,7 @@ function RulesController:Start()
 	closeLimit.MinSize = Vector2.new(0, 48)
 	closeLimit.Parent = close
 	close.Parent = paper
-	close.Activated:Connect(function()
+	ModalInput.bind(shade, close, screen.DisplayOrder, function()
 		shade.Visible = false
 	end)
 
