@@ -26,7 +26,8 @@ local BUS_STATE_INTERVAL = 0.2 -- BusState не чаще 5 раз/сек
 local HORN_COOLDOWN = 1
 local START_DELAY = 3 -- сек после старта рейса: игроков сажают в автобус, пусть встанут на места
 
-type Stop = { index: number, name: string, from: number, center: number, to: number, served: boolean }
+-- served — встали в зоне (AtStop); opened — в зоне открылись двери: только это «обслужена» (B13)
+type Stop = { index: number, name: string, from: number, center: number, to: number, served: boolean, opened: boolean }
 type Door = { weld: Weld, closed: CFrame, open: CFrame }
 
 local RouteService = {}
@@ -152,7 +153,7 @@ function RouteService:Start()
 		if zone:IsA("BasePart") and type(index) == "number" and type(name) == "string" then
 			local center = distanceAlong(zone.Position)
 			local half = zone.Size.Z / 2
-			table.insert(stops, { index = index, name = name, from = center - half, center = center, to = center + half, served = false })
+			table.insert(stops, { index = index, name = name, from = center - half, center = center, to = center + half, served = false, opened = false })
 		end
 	end
 	table.sort(stops, function(a, b)
@@ -237,6 +238,24 @@ function RouteService:Start()
 		end
 	end
 
+	-- B13: уехал с остановки, не открыв двери (кроме конечной), — урон, ошибка ночи (минус звезда) и уведомление всем.
+	-- Автопилот двери открывает всегда, так что это только про водителя.
+	local function skipped(s: Stop)
+		local anomalies, nights, round = registry.AnomalyService, registry.NightService, registry.RoundService
+		if RunService:IsStudio() then
+			print(`[Route] Остановка {s.index} «{s.name}»: проехали, не открыв двери`)
+		end
+		if nights then
+			nights:BreakRule()
+		end
+		for _, player in (if round then round:GetRiders() else {}) do
+			Remotes.Event("Notify"):FireClient(player, "notify.stop_skipped", "Bad", { stop = s.index })
+		end
+		if anomalies then
+			anomalies:Damage(Config.STOP_SKIP_DAMAGE)
+		end
+	end
+
 	local function setDoors(open: boolean)
 		if open == doorsOpen then
 			return
@@ -244,6 +263,10 @@ function RouteService:Start()
 		doorsOpen = open
 		if open then
 			dwellUntil = time() + Config.STOP_DOOR_TIME
+			local s = stops[nextStop]
+			if s and distance >= s.from and distance <= s.to then
+				s.opened = true -- двери открылись в зоне — остановка обслужена (B13)
+			end
 		else
 			departAt = time() + DOOR_TWEEN.Time -- не трогаемся, пока двери не закрылись
 		end
@@ -352,6 +375,9 @@ function RouteService:Start()
 
 			if distance > s.to then
 				announce(s, "Departed")
+				if not s.opened and s.index < #stops then
+					skipped(s)
+				end
 				nextStop += 1
 				announce(stops[nextStop], "Approaching")
 			elseif distance >= s.from and speed < STOPPED_SPEED and not s.served then
@@ -396,7 +422,7 @@ function RouteService:Start()
 		distance, speed, throttle, nextStop = 0, 0, 0, 1
 		lastStop = nil
 		for _, s in stops do
-			s.served = false
+			s.served, s.opened = false, false
 		end
 		setDoors(false)
 		bus:PivotTo(poseAt(0))

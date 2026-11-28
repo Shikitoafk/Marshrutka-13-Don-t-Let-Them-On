@@ -26,7 +26,9 @@ end
 -- Раздать роли участникам рейса; каждому уходит RoleAssigned.
 function RoleService:AssignRoles(players: { Player })
 	table.clear(roles)
-	driver = if #players >= 2 then players[math.random(#players)] else nil
+	-- Studio: Workspace.StudioSoloDriver = true — водитель и в соло (проверять правила водителя, B13)
+	local soloDriver = RunService:IsStudio() and Workspace:GetAttribute("StudioSoloDriver") == true
+	driver = if #players >= 2 or (soloDriver and #players >= 1) then players[math.random(#players)] else nil
 	for _, player in players do
 		setRole(player, if player == driver then "Driver" else "Conductor")
 	end
