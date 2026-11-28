@@ -308,7 +308,7 @@ function ConductorController:Start()
 
 	local function setLight(enabled: boolean)
 		lightOn = enabled and battery > 0
-		flashlight.setEnabled(lightOn, player)
+		flashlight.setEnabled(lightOn)
 		table.clear(seenByFlashlight)
 		lightButton.BackgroundColor3 = if lightOn then AMBER else BUTTON
 		local color = if lightOn then PANEL else TEXT
@@ -467,7 +467,7 @@ function ConductorController:Start()
 			local held = tool or Flashlight.find(player:FindFirstChildOfClass("Backpack"))
 			local charge = if held then held:GetAttribute("Battery") else nil
 			battery = if type(charge) == "number" then charge else Config.FLASHLIGHT_BATTERY
-			local lampOn = Flashlight.isOn(tool)
+			local lampOn = flashlight.isOn(tool)
 			if lampOn ~= lightOn then
 				setLight(lampOn)
 			else
@@ -500,6 +500,7 @@ function ConductorController:Start()
 		end
 		screen.Enabled = enabled
 		if enabled then
+			flashlight.setActive(true, player)
 			refreshCabin()
 			local elapsed = 0
 			tickConnection = RunService.Heartbeat:Connect(function(dt)
@@ -527,6 +528,7 @@ function ConductorController:Start()
 			closeDialog()
 			setMirror(false)
 			setLight(false)
+			flashlight.setActive(false, player)
 			for _, target in targets do
 				removeTarget(target)
 			end
@@ -566,13 +568,15 @@ function ConductorController:Start()
 				return
 			end
 			local equipped = Flashlight.find(player.Character)
-			if equipped then
-				equipped:Activate()
-			else
+			if not equipped then
 				local tool = Flashlight.find(player:FindFirstChildOfClass("Backpack"))
 				local humanoid = if player.Character then player.Character:FindFirstChildOfClass("Humanoid") else nil
-				if tool and humanoid then humanoid:EquipTool(tool) end
+				if tool and humanoid then
+					humanoid:EquipTool(tool)
+					equipped = Flashlight.find(player.Character)
+				end
 			end
+			if equipped then setLight(flashlight.toggle(equipped)) end
 		end
 	end)
 	dialogClose.Activated:Connect(closeDialog)

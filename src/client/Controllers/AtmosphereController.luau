@@ -22,11 +22,12 @@ local stopChime: Sound? = nil
 
 local FLICKER_STEP = 0.25
 local BLACKOUT_DURATION = 1.8
+local CABIN_BRIGHTNESS_SCALE = 0.36
 
 local function setNight()
 	Lighting.ClockTime = 0.3
 	Lighting.Brightness = 1.4
-	Lighting.Ambient = Color3.fromRGB(58, 64, 87)
+	Lighting.Ambient = Color3.fromRGB(36, 41, 59)
 	Lighting.OutdoorAmbient = Color3.fromRGB(25, 30, 45)
 	Lighting.FogColor = Color3.fromRGB(10, 12, 20)
 	Lighting.FogStart = 38
@@ -108,6 +109,7 @@ function AtmosphereController:Start()
 	local lightVersion = 0
 	local blackoutEndsAt = 0
 	local originalLights: { [Light]: boolean } = {}
+	local originalBrightness: { [Light]: number } = {}
 	local currentBus: Model? = nil
 	local currentRoot: BasePart? = nil
 	local cabinSounds: { [string]: Sound } = {}
@@ -120,6 +122,13 @@ function AtmosphereController:Start()
 		table.clear(originalLights)
 	end
 
+	local function restoreBrightness()
+		for light, brightness in originalBrightness do
+			light.Brightness = brightness
+		end
+		table.clear(originalBrightness)
+	end
+
 	local function syncLights()
 		local bus = currentBus
 		local fixtures = if bus then bus:FindFirstChild("InteriorLights") else nil
@@ -129,9 +138,21 @@ function AtmosphereController:Start()
 				originalLights[light] = nil
 			end
 		end
+		local dim = roundState == "Running" and not ended
+		for light, brightness in originalBrightness do
+			if not dim or not fixtures or not light:IsDescendantOf(fixtures) then
+				light.Brightness = brightness
+				originalBrightness[light] = nil
+			end
+		end
 		if fixtures then
 			for _, child in fixtures:GetDescendants() do
-				if child:IsA("Light") and originalLights[child] == nil then
+				if not child:IsA("Light") then continue end
+				if dim and originalBrightness[child] == nil then
+					originalBrightness[child] = child.Brightness
+					child.Brightness *= CABIN_BRIGHTNESS_SCALE
+				end
+				if cabinDark and originalLights[child] == nil then
 					originalLights[child] = child.Enabled
 					child.Enabled = false
 				end
@@ -144,6 +165,7 @@ function AtmosphereController:Start()
 		local root = if bus then bus.PrimaryPart else nil
 		if bus ~= currentBus then
 			restoreLights()
+			restoreBrightness()
 			currentBus = bus
 		end
 		if root ~= currentRoot then
@@ -162,9 +184,7 @@ function AtmosphereController:Start()
 				end
 			end
 		end
-		if cabinDark then
-			syncLights()
-		end
+		syncLights()
 	end
 
 	local function applyLightState(dark: boolean, dimView: boolean)
