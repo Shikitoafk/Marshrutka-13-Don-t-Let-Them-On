@@ -199,7 +199,7 @@ end
 -- (kind — аномалия, решена заранее, признаки на нём уже есть). Двери закрыли перед ним — onMissed (штраф решает вызвавший).
 local runNow = function(_stop: number, _dress: ((Model) -> ())?, _kind: string?, _onMissed: () -> ()) end
 function PassengerService:SpawnRunner(stop: number, dress: ((Model) -> ())?, kind: string?, onMissed: () -> ())
-	runNow(stop, dress, kind, onMissed)
+	task.spawn(runNow, stop, dress, kind, onMissed) -- ждёт открытия дверей — не держим вызвавшего
 end
 
 -- Встать в проходе в конце салона спиной ко всем (аномалия Standing, V02): место освобождается,
@@ -409,6 +409,14 @@ function PassengerService:Start()
 	end
 
 	runNow = function(stop: number, dress: ((Model) -> ())?, kind: string?, onMissed: () -> ())
+		-- Появляется, когда двери уже открыты: иначе попадёт в общую посадку и «сядет», не добежав (проверено в Studio).
+		local waitedFor = 0
+		while not doorsOpen and waitedFor < Config.STOP_DOOR_TIME do
+			waitedFor += task.wait(0.1)
+		end
+		if not (doorsOpen and currentStop == stop) then
+			return -- двери так и не открыли (водитель) или уже уехали
+		end
 		local id = spawnWaiter(stop, dress, { kind = kind, onBoarded = function(_id: string) end })
 		local list = waiting[stop]
 		local p = if list then list[1] else nil -- особого spawnWaiter ставит первым
@@ -424,7 +432,7 @@ function PassengerService:Start()
 		p.humanoid:MoveTo(target)
 		log(`Остановка {stop}: бежит опоздавший`)
 		task.delay(Config.LATE_RUNNER_RUN_TIME, function()
-			if p.model.Parent then
+			if p.model.Parent and not onboard[p.id] then -- двери могли переоткрыть — тогда его уже посадили
 				board(p, stop) -- сядет, только если двери ещё открыты и есть место
 				task.wait(1)
 			end
