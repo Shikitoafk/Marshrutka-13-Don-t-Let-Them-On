@@ -202,6 +202,12 @@ function PassengerService:SpawnRunner(stop: number, dress: ((Model) -> ())?, kin
 	task.spawn(runNow, stop, dress, kind, onMissed) -- ждёт открытия дверей — не держим вызвавшего
 end
 
+-- V13: сразу в салон — аномалия kind (вошла с фальшивой остановки). Место — свободное, нет мест — стоит в проходе.
+local boardNow = function(_kind: string) end
+function PassengerService:BoardNow(kind: string)
+	boardNow(kind)
+end
+
 -- Встать в проходе в конце салона спиной ко всем (аномалия Standing, V02): место освобождается,
 -- пассажир приварен к автобусу, чтобы на ходу не сносило.
 local standNow = function(_id: string) end
@@ -406,6 +412,40 @@ function PassengerService:Start()
 			end
 			log(`Остановка {stop}: сел пассажир (выйдет на {p.exitStop})`)
 		end)
+	end
+
+	boardNow = function(kind: string)
+		local model = makeModel()
+		local humanoid = if model then model:FindFirstChildOfClass("Humanoid") else nil
+		local body = if model then model:FindFirstChild("HumanoidRootPart") else nil
+		local anomalies = registry.AnomalyService
+		if not (model and humanoid and body and body:IsA("BasePart") and anomalies) then
+			if model then
+				model:Destroy()
+			end
+			return
+		end
+		local seat = freeSeat()
+		local id = HttpService:GenerateGUID(false)
+		model.Name = "Passenger"
+		model:SetAttribute("PassengerId", id)
+		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		local p: Passenger = { id = id, model = model, humanoid = humanoid, exitStop = lastStop, keptExit = nil, seat = seat, special = { kind = kind, onBoarded = function(_id: string) end } }
+		if seat then
+			reserved[seat] = true
+		end
+		model:PivotTo((if seat then seat.CFrame else root.CFrame * CFrame.new(0, 4, 4)) + Vector3.new(0, 3, 0))
+		model.Parent = passengersFolder
+		pcall(body.SetNetworkOwner, body, nil)
+		onboard[id] = p
+		if anomalies:OnBoarded(id, model, kind) then
+			PassengerService:KeepAboard(id)
+		end
+		if seat and not p.standing then
+			seat:Sit(humanoid)
+		end
+		passengerBoarded:FireAllClients(id)
+		log(`вошёл с фальшивой остановки: {kind}`)
 	end
 
 	runNow = function(stop: number, dress: ((Model) -> ())?, kind: string?, onMissed: () -> ())

@@ -30,6 +30,10 @@ local runId = 0 -- растёт на старте и конце рейса: от
 local running = false
 local breakdownLeg: number? = nil -- V12: после отъезда от этой остановки заглохнет мотор (раз за рейс)
 local endBreakdown = function(_fixed: boolean) end -- настоящая — в :Start()
+local shadowLegs: { [number]: boolean } = {} -- V13: после отъезда от этих остановок — блэкаут с Тенью
+local fakeLeg: number? = nil -- V13: на этом перегоне — фальшивая остановка
+local endShadow = function(_announce: boolean) end -- настоящие — в :Start()
+local clearFakeStop = function() end
 
 local function log(text: string)
 	if RunService:IsStudio() then
@@ -138,6 +142,18 @@ function NightService:StartRun(riders: { Player })
 	running = true
 	-- V12: поломка на случайном перегоне, не первом и не последнем
 	breakdownLeg = if Nights[selected].Events.Breakdown then math.random(2, #Config.STOP_NAMES - 2) else nil
+	-- V13: Тень — SHADOW_BLACKOUTS_PER_NIGHT разных перегонов; фальшивая остановка — один перегон, не последний
+	table.clear(shadowLegs)
+	if Nights[selected].Events.Shadow then
+		local legs = {}
+		for leg = 1, #Config.STOP_NAMES - 1 do
+			table.insert(legs, leg)
+		end
+		for _ = 1, math.min(Config.SHADOW_BLACKOUTS_PER_NIGHT, #legs) do
+			shadowLegs[table.remove(legs, math.random(#legs)) :: number] = true
+		end
+	end
+	fakeLeg = if Nights[selected].Events.FakeStop then math.random(1, #Config.STOP_NAMES - 2) else nil
 	for _, player in riders do
 		sendInfo(player)
 	end
@@ -184,6 +200,8 @@ function NightService:FinishRun(won: boolean, mistakes: number, anomalyHits: num
 	runId += 1
 	running = false
 	endBreakdown(false)
+	endShadow(false)
+	clearFakeStop()
 	local stars = NightService.Stars(won, mistakes + ruleBreaks, anomalyHits)
 	local data = registry.DataService
 	if stars > 0 and data and data.RecordNight then
@@ -303,6 +321,7 @@ function NightService:Start()
 	local root = bus.PrimaryPart :: BasePart
 	local scareEvent = Remotes.Event("ScareEvent")
 	local hatch: BasePart? = nil
+	local shadowActive = false -- V13: идёт блэкаут с Тенью (с поломкой не совмещаем)
 	local function living(): { Player }
 		local round, ghosts = registry.RoundService, registry.GhostService
 		local list = {}
@@ -334,7 +353,7 @@ function NightService:Start()
 		log(if fixed then "мотор завели" else "поломка кончилась")
 	end
 	local function startBreakdown()
-		if hatch then
+		if hatch or shadowActive then
 			return
 		end
 		local run = runId
@@ -390,6 +409,212 @@ function NightService:Start()
 				startBreakdown()
 			end
 		end)
+	end)
+
+	-- V13 «Тень» (Events.Shadow): после отъезда от выбранных остановок — блэкаут. Тень появляется в хвосте и идёт к ближайшему
+	-- живому (не водителю) со скоростью SHADOW_SPEED, но стоит, пока на неё светит фонарь; дошла — забирает. Свет возвращает
+	-- «Рубильник» у щитка рядом с водителем (SHADOW_FUSE_HOLD) или страховка SHADOW_BLACKOUT_MAX.
+	local SHADOW_REACH = 2.5 -- studs: вплотную — забирает
+	local SHADOW = Color3.fromRGB(4, 4, 6)
+	-- shortcut: FlashlightService:IsLit добавляет CX — пока его нет, луч Тень не держит (false).
+	local function isLit(position: Vector3): boolean
+		local flashlight = registry.FlashlightService
+		if flashlight and flashlight.IsLit then
+			local ok, lit = pcall(flashlight.IsLit, flashlight, position)
+			return ok and lit == true
+		end
+		return false
+	end
+	local driverSeat = bus:FindFirstChild("DriverSeat", true)
+	local seatLocal = if driverSeat and driverSeat:IsA("BasePart") then root.CFrame:ToObjectSpace(driverSeat.CFrame) else CFrame.new(-3, 2.5, -12)
+	local floorY = seatLocal.Y - 0.5
+	local shadowParts: { BasePart } = {}
+	local shadowStep: RBXScriptConnection? = nil
+	endShadow = function(announce: boolean)
+		if not shadowActive then
+			return
+		end
+		shadowActive = false
+		if shadowStep then
+			shadowStep:Disconnect()
+			shadowStep = nil
+		end
+		for _, part in shadowParts do
+			part:Destroy()
+		end
+		table.clear(shadowParts)
+		local round = registry.RoundService
+		for _, player in (if round then round:GetRiders() else {}) do
+			scareEvent:FireClient(player, "Shadow", { Active = false, EndsAt = 0 })
+		end
+		if announce then
+			notifyRiders("notify.lights_restored", "Good")
+		end
+		log("Тень: свет вернули")
+	end
+	local function startShadow()
+		if shadowActive or hatch then
+			return -- с поломкой не совмещаем
+		end
+		shadowActive = true
+		local run = runId
+		-- Тень на Weld к автобусу (едет вместе с ним), шагаем, меняя C0 в осях автобуса
+		local box, size = bus:GetBoundingBox()
+		local tail = root.CFrame:PointToObjectSpace((box * CFrame.new(0, 0, size.Z / 2 - 2)).Position)
+		local pos = Vector3.new(0, floorY + 3, tail.Z)
+		local body = Instance.new("Part")
+		body.Name = "Shadow"
+		body.Size = Vector3.new(2, 5.6, 1.2)
+		body.Color = SHADOW
+		body.Material = Enum.Material.SmoothPlastic
+		body.CanCollide, body.CanQuery, body.CanTouch, body.Massless, body.CastShadow = false, false, false, true, false
+		body.CFrame = root.CFrame * CFrame.new(pos)
+		local weld = Instance.new("Weld")
+		weld.Part0, weld.Part1, weld.C0 = root, body, CFrame.new(pos)
+		weld.Parent = body
+		body.Parent = bus
+		local head = Outfit.attach(body, "ShadowHead", Vector3.new(1.4, 1.4, 1.4), CFrame.new(0, 3.4, 0), SHADOW)
+		head.Shape = Enum.PartType.Ball
+		local panel = Outfit.attach(root, "FusePanel", Vector3.new(1.2, 1.8, 0.3), CFrame.new(seatLocal.X + 2.6, floorY + 4.5, seatLocal.Z + 1.5), Color3.fromRGB(120, 40, 30))
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "Fuse"
+		prompt.ActionText = "Lights" -- shortcut: текст на сервере один — CX может перевести у себя
+		prompt.HoldDuration = Config.SHADOW_FUSE_HOLD
+		prompt.MaxActivationDistance = 8
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = panel
+		table.insert(shadowParts, body)
+		table.insert(shadowParts, head)
+		table.insert(shadowParts, panel)
+		prompt.Triggered:Connect(function(player: Player)
+			if run == runId and shadowActive and table.find(living(), player) then
+				endShadow(true)
+			end
+		end)
+		shadowStep = RunService.Heartbeat:Connect(function(dt: number)
+			local roles, ghosts = registry.RoleService, registry.GhostService
+			local driver = if roles then roles:GetDriver() else nil
+			local best: Player?, bestGap, bestPos = nil, math.huge, Vector3.zero
+			for _, player in living() do
+				local character = player.Character
+				local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
+				if player ~= driver and hrp and hrp:IsA("BasePart") then
+					local p = root.CFrame:PointToObjectSpace(hrp.Position)
+					local gap = Vector3.new(p.X - pos.X, 0, p.Z - pos.Z).Magnitude
+					if gap < bestGap then
+						best, bestGap, bestPos = player, gap, p
+					end
+				end
+			end
+			if not best or isLit(root.CFrame:PointToWorldSpace(pos)) then
+				return -- некого ловить или стоит под лучом
+			end
+			if bestGap <= SHADOW_REACH then
+				log(`Тень забрала {best.Name}`)
+				if ghosts then
+					ghosts:Take(best, "shadow")
+				end
+				return
+			end
+			local dir = Vector3.new(bestPos.X - pos.X, 0, bestPos.Z - pos.Z).Unit
+			pos += dir * math.min(bestGap - SHADOW_REACH * 0.5, Config.SHADOW_SPEED * dt)
+			weld.C0 = CFrame.lookAt(pos, pos + dir)
+		end)
+		local round = registry.RoundService
+		for _, player in (if round then round:GetRiders() else {}) do
+			scareEvent:FireClient(player, "Shadow", { Active = true, EndsAt = Workspace:GetServerTimeNow() + Config.SHADOW_BLACKOUT_MAX })
+		end
+		notifyRiders("notify.shadow", "Warn")
+		log("Тень: блэкаут")
+		task.delay(Config.SHADOW_BLACKOUT_MAX, function()
+			if run == runId and shadowActive then
+				endShadow(true) -- страховка: свет вернулся сам
+			end
+		end)
+	end
+
+	-- V13 «Фальшивая остановка» (Events.FakeStop): на перегоне — табличка без названия и силуэты. Автопилот постоит и уедет;
+	-- открыли двери — входят FAKE_STOP_ANOMALIES опасных аномалий, ошибка ночи, notify.fake_stop_opened.
+	local fakeVisual: Folder? = nil
+	clearFakeStop = function()
+		if fakeVisual then
+			fakeVisual:Destroy()
+			fakeVisual = nil
+		end
+	end
+	local function fakeStop(leg: number)
+		local run = runId
+		local pose = route:AddFakeStop(leg, function()
+			if run ~= runId then
+				return
+			end
+			NightService:BreakRule()
+			notifyRiders("notify.fake_stop_opened", "Bad")
+			log("открыли двери на фальшивой остановке")
+			for _ = 1, Config.FAKE_STOP_ANOMALIES do
+				local kind = runnerKind(Nights[selected].Anomalies)
+				if kind then
+					passengers:BoardNow(kind.Id)
+				end
+			end
+		end)
+		if not pose then
+			return
+		end
+		clearFakeStop()
+		local folder = Instance.new("Folder")
+		folder.Name = "FakeStop"
+		local side = pose * CFrame.new(14, 0, 0) -- тротуар справа, где обычно ждут
+		local function dark(name: string, partSize: Vector3, cframe: CFrame): Part
+			local part = Instance.new("Part")
+			part.Name = name
+			part.Size, part.CFrame, part.Anchored = partSize, cframe, true
+			part.Color = SHADOW
+			part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = false, false, false, false
+			part.Parent = folder
+			return part
+		end
+		local post = dark("SignPost", Vector3.new(0.4, 7, 0.4), side * CFrame.new(-2, 3.5, -6))
+		local sign = Instance.new("BillboardGui")
+		sign.Size = UDim2.fromScale(16, 4) -- как у настоящих табличек
+		sign.StudsOffset = Vector3.new(0, 5, 0)
+		sign.MaxDistance = 400
+		sign.LightInfluence = 0
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundColor3 = Color3.fromRGB(30, 60, 150)
+		label.Text = "" -- без названия
+		label.Parent = sign
+		sign.Parent = post
+		for i = 1, 3 do -- люди-силуэты
+			local figure = dark("Silhouette", Vector3.new(1.8, 5.4, 1), side * CFrame.new(0.5, 2.9, -3 + i * 2.5))
+			dark("SilhouetteHead", Vector3.new(1.3, 1.3, 1.3), figure.CFrame * CFrame.new(0, 3.3, 0)).Shape = Enum.PartType.Ball
+		end
+		folder.Parent = Workspace:FindFirstChild("Map") or Workspace
+		fakeVisual = folder
+		log(`фальшивая остановка на перегоне {leg}`)
+	end
+
+	route.StopChanged:Connect(function(index: number, _name: string, phase: string)
+		if phase == "AtStop" then
+			clearFakeStop() -- доехали до настоящей — табличку позади убираем
+		end
+		if not (running and phase == "Departed") then
+			return
+		end
+		if shadowLegs[index] then
+			shadowLegs[index] = nil
+			local run = runId
+			task.delay(math.random(3, 7), function()
+				if run == runId and running then
+					startShadow()
+				end
+			end)
+		end
+		if index == fakeLeg then
+			fakeLeg = nil
+			fakeStop(index)
+		end
 	end)
 
 	-- Просьбы остановиться (Events.StopRequests): если в салоне аномалия StopRequest, посреди перегона она просит
