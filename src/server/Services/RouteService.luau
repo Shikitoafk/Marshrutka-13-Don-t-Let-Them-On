@@ -26,6 +26,7 @@ local BUS_STATE_INTERVAL = 0.2 -- BusState не чаще 5 раз/сек
 local HORN_COOLDOWN = 1
 local START_DELAY = 3 -- сек после старта рейса: игроков сажают в автобус, пусть встанут на места
 local IN_BUS_RANGE = 25 -- studs от центра автобуса: кондуктор «в салоне» (двери на автопилоте, V12)
+local FAKE_STOP_ZONE = 15 -- studs вокруг фальшивой остановки: двери, открытые здесь, — «открыли» (V13)
 
 -- served — встали в зоне (AtStop); opened — в зоне открылись двери: только это «обслужена» (B13)
 type Stop = { index: number, name: string, from: number, center: number, to: number, served: boolean, opened: boolean }
@@ -52,6 +53,14 @@ end
 local stopRun = function() end
 local holdDoorsNow = function(_seconds: number) end
 local setStalledNow = function(_on: boolean) end
+local addFakeStopNow = function(_leg: number, _onOpened: () -> ()): CFrame? return nil end
+
+-- V13: фальшивая остановка посреди перегона leg (между остановками leg и leg+1). Автопилот стоит FAKE_STOP_WAIT с и дверей
+-- не открывает; открыли двери рядом с ней — onOpened (один раз). Её нет в расписании — B13 за проезд не штрафует.
+-- Возвращает позу дороги в этом месте (для таблички и силуэтов) или nil.
+function RouteService:AddFakeStop(leg: number, onOpened: () -> ()): CFrame?
+	return addFakeStopNow(leg, onOpened)
+end
 
 -- V12: автопилот держит двери открытыми ещё seconds (к дверям бежит опоздавший). Водитель решает сам.
 function RouteService:HoldDoors(seconds: number)
@@ -224,6 +233,7 @@ function RouteService:Start()
 	local dwellUntil, departAt, lastDoorsAt = 0, 0, 0
 	local holdUntil = 0 -- V12: автопилот не закрывает двери раньше (бежит опоздавший)
 	local stalled = false -- V12: поломка
+	local fake: { at: number, onOpened: (() -> ())?, waitUntil: number? }? = nil -- V13: фальшивая остановка на перегоне
 	local nextStop = 1
 	local lastDriver: Player? = nil
 	local lastStop: Stop? = nil
@@ -278,6 +288,12 @@ function RouteService:Start()
 		doorsOpen = open
 		if open then
 			dwellUntil = time() + Config.STOP_DOOR_TIME
+			local f = fake
+			if f and f.onOpened and math.abs(distance - f.at) <= FAKE_STOP_ZONE then
+				local opened = f.onOpened
+				f.onOpened = nil
+				task.spawn(opened) -- V13: открыли двери у фальшивой остановки
+			end
 			local s = stops[nextStop]
 			if s and distance >= s.from and distance <= s.to then
 				s.opened = true -- двери открылись в зоне — остановка обслужена (B13)
@@ -389,9 +405,19 @@ function RouteService:Start()
 			elseif stalled then
 				speed = math.max(0, speed - Config.BUS_BRAKE * dt) -- мотор заглох: тормозим и стоим
 				distance += speed * dt
+			elseif fake and fake.waitUntil and time() < fake.waitUntil then
+				speed = 0 -- автопилот стоит у фальшивой остановки (V13)
 			else
 				-- Автопилот едет к ближайшей необслуженной остановке, водитель — свободно, но у конечной тормозим сами.
 				local goal = if driver then stops[#stops] elseif s.served then stops[nextStop + 1] else s
+				local stopAt = goal.center
+				local f = fake
+				if f and not driver and not f.waitUntil and distance < f.at then
+					stopAt = math.min(stopAt, f.at) -- V13: автопилот тормозит у фальшивой остановки
+					if f.at - distance < 3 and speed < STOPPED_SPEED then
+						f.waitUntil = time() + Config.FAKE_STOP_WAIT
+					end
+				end
 				local accel = Config.BUS_ACCEL
 				if driver then
 					accel = if throttle > 0
@@ -399,11 +425,14 @@ function RouteService:Start()
 						elseif throttle < 0 then Config.BUS_BRAKE * throttle
 						else -Config.BUS_IDLE_DECEL
 				end
-				local brakingCap = math.sqrt(2 * Config.BUS_BRAKE * math.max(goal.center - distance, 0))
+				local brakingCap = math.sqrt(2 * Config.BUS_BRAKE * math.max(stopAt - distance, 0))
 				speed = math.clamp(math.min(speed + accel * dt, brakingCap), 0, Config.BUS_MAX_SPEED)
 				distance += speed * dt
 			end
 
+			if fake and distance > fake.at + FAKE_STOP_ZONE then
+				fake = nil -- проехали фальшивую остановку
+			end
 			if distance > s.to then
 				announce(s, "Departed")
 				if not s.opened and s.index < #stops then
@@ -445,13 +474,13 @@ function RouteService:Start()
 
 	startRun = function()
 		running, finished = true, false
-		stalled, holdUntil = false, 0
+		stalled, holdUntil, fake = false, 0, nil
 		departAt = time() + START_DELAY
 		announce(stops[1], "Approaching")
 	end
 	resetRun = function()
 		running, finished = false, false
-		stalled, holdUntil = false, 0
+		stalled, holdUntil, fake = false, 0, nil
 		distance, speed, throttle, nextStop = 0, 0, 0, 1
 		lastStop = nil
 		for _, s in stops do
@@ -466,7 +495,7 @@ function RouteService:Start()
 	stoppedBetween = function(): boolean
 		-- departAt: на старте рейса и после закрытия дверей автобус ещё законно стоит
 		-- stalled: встал из-за поломки — не вина водителя (V12)
-		if not running or finished or stalled or doorsOpen or time() < departAt or speed >= STOPPED_SPEED then
+		if not running or finished or stalled or doorsOpen or time() < departAt or speed >= STOPPED_SPEED or (fake ~= nil and math.abs(distance - fake.at) < FAKE_STOP_ZONE) then
 			return false
 		end
 		for _, s in stops do
@@ -484,6 +513,15 @@ function RouteService:Start()
 	end
 	setStalledNow = function(on: boolean)
 		stalled = on
+	end
+	addFakeStopNow = function(leg: number, onOpened: () -> ()): CFrame?
+		local a, b = stops[leg], stops[leg + 1]
+		if not (running and a and b) then
+			return nil
+		end
+		local at = (a.to + b.from) / 2
+		fake = { at = at, onOpened = onOpened, waitUntil = nil }
+		return poseAt(at)
 	end
 end
 
