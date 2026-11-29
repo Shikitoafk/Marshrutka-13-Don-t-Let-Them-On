@@ -19,7 +19,9 @@ type Lamp = {
 	lens: BasePart,
 	pivot: Attachment,
 	light: SpotLight,
-	click: Sound?,
+	beam: Beam,
+	beamEnd: Attachment,
+	rayParams: RaycastParams,
 	nextToggleAt: number,
 }
 
@@ -52,6 +54,7 @@ local function makeLamp(player: Player, battery: number): Lamp
 	tool.Grip = CFrame.new(0, -0.15, 0)
 	tool:SetAttribute("ConductorFlashlight", true)
 	tool:SetAttribute("Battery", math.ceil(battery))
+	tool:SetAttribute("FlashlightOn", false)
 
 	local handle = part("Handle", Vector3.new(0.35, 0.35, 0.9), style.color:Lerp(Color3.new(0.09, 0.1, 0.12), 0.72))
 	handle.Parent = tool
@@ -77,23 +80,45 @@ local function makeLamp(player: Player, battery: number): Lamp
 	light.Shadows = true
 	light.Parent = pivot
 
-	local click: Sound? = nil
-	local soundId = Config.SOUNDS.Knock
-	if soundId ~= "" and soundId ~= "rbxassetid://0" then
-		local sound = Instance.new("Sound")
-		sound.Name = "Switch"
-		sound.SoundId = soundId
-		sound.Volume = 0.18
-		sound.RollOffMaxDistance = 14
-		sound.Parent = lens
-		click = sound
-	end
-	return { tool = tool, lens = lens, pivot = pivot, light = light, click = click, nextToggleAt = 0 }
+	local beamEnd = Instance.new("Attachment")
+	beamEnd.Name = "BeamEnd"
+	beamEnd.Parent = lens
+	local beam = Instance.new("Beam")
+	beam.Name = "VisibleBeam"
+	beam.Attachment0, beam.Attachment1 = pivot, beamEnd
+	beam.FaceCamera = true
+	beam.Enabled = false
+	beam.Width0 = 0.16
+	beam.LightEmission = 0.55
+	beam.Color = ColorSequence.new(style.color)
+	beam.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.85),
+		NumberSequenceKeypoint.new(0.6, 0.94),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	beam.Parent = lens
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = if player.Character then { player.Character } else {}
+	return { tool = tool, lens = lens, pivot = pivot, light = light, beam = beam, beamEnd = beamEnd,
+		rayParams = rayParams, nextToggleAt = 0 }
+end
+
+local function updateBeam(lamp: Lamp)
+	local pose = lamp.pivot.WorldCFrame
+	local hit = workspace:Raycast(pose.Position, pose.LookVector * lamp.light.Range, lamp.rayParams)
+	local length = if hit then hit.Distance else lamp.light.Range
+	lamp.beamEnd.CFrame = lamp.lens.CFrame:ToObjectSpace(pose * CFrame.new(0, 0, -length))
+	lamp.beam.Width1 = math.max(lamp.beam.Width0, length * 2 * math.tan(math.rad(lamp.light.Angle / 2)))
 end
 
 local function setOn(lamp: Lamp, enabled: boolean)
+	if enabled then updateBeam(lamp) end
 	lamp.light.Enabled = enabled
+	lamp.beam.Enabled = enabled
 	lamp.lens.Material = if enabled then Enum.Material.Neon else Enum.Material.SmoothPlastic
+	-- The holder disables their copy of the replicated light, so track state separately.
+	lamp.tool:SetAttribute("FlashlightOn", enabled)
 end
 
 function FlashlightService:Init(services: { [string]: any })
@@ -139,7 +164,6 @@ function FlashlightService:Start()
 			lamp.nextToggleAt = now + TOGGLE_COOLDOWN
 			if (batteries[player] or 0) <= 0 then return end
 			setOn(lamp, not lamp.light.Enabled)
-			if lamp.click then lamp.click:Play() end
 		end)
 		lamp.tool.Unequipped:Connect(function()
 			setOn(lamp, false)
@@ -160,6 +184,7 @@ function FlashlightService:Start()
 		if not lamp or not lamp.light.Enabled or lamp.tool.Parent ~= player.Character or not canUse(player) then return end
 		local pose = CFrame.lookAlong(lamp.pivot.WorldPosition, direction)
 		lamp.pivot.CFrame = lamp.lens.CFrame:ToObjectSpace(pose)
+		updateBeam(lamp)
 	end)
 
 	route.StopChanged:Connect(function(index: number, _name: string, phase: string)

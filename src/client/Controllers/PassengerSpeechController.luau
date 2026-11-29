@@ -57,6 +57,13 @@ local function createBubble(head: BasePart, line: string): BillboardGui
 	return bubble
 end
 
+function PassengerSpeechController.showLocal(head: BasePart, key: string): boolean
+	if not head.Parent or head:FindFirstChild("PassengerSpeech") then return false end
+	local bubble = createBubble(head, Strings.get(key))
+	task.delay(BUBBLE_TIME, function() bubble:Destroy() end)
+	return true
+end
+
 function PassengerSpeechController:Start()
 	local running = false
 	local messages: { [string]: Message } = {}
@@ -87,6 +94,8 @@ function PassengerSpeechController:Start()
 		while messages[id] == message do
 			local head = getHead(id)
 			if head then
+				local localBubble = head:FindFirstChild("PassengerSpeech")
+				if localBubble and localBubble:IsA("BillboardGui") then localBubble:Destroy() end
 				message.bubble = createBubble(head, line)
 				task.delay(BUBBLE_TIME, function()
 					if messages[id] == message then clear(id) end
