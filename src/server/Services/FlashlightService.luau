@@ -27,6 +27,11 @@ type Lamp = {
 
 local FlashlightService = {}
 local registry: { [string]: any } = {}
+local isLit = function(_position: Vector3): boolean return false end
+
+function FlashlightService:IsLit(position: Vector3): boolean
+	return isLit(position)
+end
 
 local function part(name: string, size: Vector3, color: Color3): Part
 	local result = Instance.new("Part")
@@ -141,6 +146,26 @@ function FlashlightService:Start()
 		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 		return running and not route:IsFinished() and table.find(round:GetRiders(), player) ~= nil
 			and roles:GetDriver() ~= player and not ghosts:IsGhost(player) and humanoid ~= nil and humanoid.Health > 0
+	end
+
+	isLit = function(position: Vector3): boolean
+		for player, lamp in lamps do
+			if not lamp.light.Enabled or (batteries[player] or 0) <= 0
+				or lamp.tool.Parent ~= player.Character or not canUse(player)
+			then
+				continue
+			end
+			local pose = lamp.pivot.WorldCFrame
+			local offset = position - pose.Position
+			local distance = offset.Magnitude
+			if not (distance <= lamp.light.Range) then continue end
+			if distance == 0 then return true end
+			local coneEdge = math.cos(math.rad(lamp.light.Angle / 2))
+			if pose.LookVector:Dot(offset.Unit) >= coneEdge and not workspace:Raycast(pose.Position, offset, lamp.rayParams) then
+				return true
+			end
+		end
+		return false
 	end
 
 	local function remove(player: Player)

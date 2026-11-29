@@ -15,6 +15,11 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 local AtmosphereController = {}
 local blackoutFor: (number) -> () = function() end
 local setBreakdown: (boolean) -> () = function() end
+local setShadow: (boolean) -> () = function() end
+
+function AtmosphereController:SetShadow(active: boolean)
+	setShadow(active)
+end
 
 function AtmosphereController:BlackoutFor(duration: number)
 	blackoutFor(duration)
@@ -116,6 +121,7 @@ function AtmosphereController:Start()
 	local lightVersion = 0
 	local blackoutEndsAt = 0
 	local breakdownActive, breakdownDark = false, false
+	local shadowDark = false
 	local breakdownVersion = 0
 	local originalLights: { [Light]: boolean } = {}
 	local originalBrightness: { [Light]: number } = {}
@@ -141,6 +147,7 @@ function AtmosphereController:Start()
 	local function syncLights()
 		local bus = currentBus
 		local fixtures = if bus then bus:FindFirstChild("InteriorLights") else nil
+		local dark = cabinDark or breakdownDark or shadowDark
 		for light, enabled in originalLights do
 			if not fixtures or not light:IsDescendantOf(fixtures) then
 				light.Enabled = enabled
@@ -161,10 +168,10 @@ function AtmosphereController:Start()
 					originalBrightness[child] = child.Brightness
 					child.Brightness *= CABIN_BRIGHTNESS_SCALE
 				end
-				if (cabinDark or breakdownDark) and originalLights[child] == nil then
+				if dark and originalLights[child] == nil then
 					originalLights[child] = child.Enabled
 				end
-				if cabinDark or breakdownDark then child.Enabled = false end
+				if dark then child.Enabled = false end
 			end
 		end
 	end
@@ -197,11 +204,17 @@ function AtmosphereController:Start()
 	end
 
 	local function applyLights()
-		blackout.Enabled = cabinDim or breakdownDark
-		if not cabinDark and not breakdownDark then
+		blackout.Enabled = cabinDim or breakdownDark or shadowDark
+		if not cabinDark and not breakdownDark and not shadowDark then
 			restoreLights()
 		end
 		syncBus()
+	end
+
+	setShadow = function(active: boolean)
+		if shadowDark == active then return end
+		shadowDark = active
+		applyLights()
 	end
 
 	local function applyLightState(dark: boolean, dimView: boolean)
@@ -235,6 +248,7 @@ function AtmosphereController:Start()
 		lightVersion += 1
 		blackoutEndsAt = 0
 		setBreakdown(false)
+		setShadow(false)
 		applyLightState(false, false)
 		for _, sound in cabinSounds do
 			sound:Stop()
@@ -295,7 +309,7 @@ function AtmosphereController:Start()
 		elseif effect == "Whispers" then
 			replay(whispers)
 		elseif effect == "LightsFlicker" then
-			if cabinDim or breakdownActive or ClientSettings.get().ReducedEffects then
+			if cabinDim or breakdownActive or shadowDark or ClientSettings.get().ReducedEffects then
 				return
 			end
 			lightVersion += 1
