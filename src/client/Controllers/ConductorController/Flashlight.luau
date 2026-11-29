@@ -12,6 +12,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local Flashlight = {}
+local localPose: CFrame? = nil
 
 local RENDER_STEP = "MarshrutkaFlashlight"
 local BEAM_RANGE = 45
@@ -69,6 +70,14 @@ local function getLamp(tool: Tool?): (Attachment?, SpotLight?)
 		return pivot, lamp
 	end
 	return nil, nil
+end
+
+function Flashlight.beam(character: Model?, isLocalPlayer: boolean): (CFrame?, number, number)
+	local tool = Flashlight.find(character)
+	local aim, lamp = getLamp(tool)
+	if not aim or not lamp then return nil, 0, 0 end
+	local pose = if isLocalPlayer then localPose else if lamp.Enabled then aim.WorldCFrame else nil
+	return pose, lamp.Range, lamp.Angle
 end
 
 function Flashlight.new(previewMode: boolean)
@@ -268,6 +277,7 @@ function Flashlight.new(previewMode: boolean)
 		local origin = if camera then getOrigin(camera, character, tool, pivot) else nil
 		if not camera or not origin or not isOn then
 			view = nil
+			localPose = nil
 			light.Enabled = false
 			beam.Enabled = false
 			dust.Enabled = false
@@ -287,6 +297,7 @@ function Flashlight.new(previewMode: boolean)
 			beam.Color = ColorSequence.new(color)
 		end
 		view = pose
+		localPose = pose
 		emitter.CFrame = pose
 		local obstruction = Workspace:Raycast(origin, direction * beamRange, rayParams)
 		local length = if obstruction then obstruction.Distance else beamRange
@@ -337,6 +348,7 @@ function Flashlight.new(previewMode: boolean)
 			pulseAt = os.clock()
 		else
 			view = nil
+			localPose = nil
 			table.clear(ghostParts)
 			table.clear(litEyes)
 			clearUnused()
