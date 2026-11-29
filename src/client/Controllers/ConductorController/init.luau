@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Strings = require(Shared:WaitForChild("Strings"))
+local ModalInput = require(script.Parent.Parent.ModalInput)
 local Flashlight = require(script.Flashlight)
 local Mirror = require(script.Mirror)
 local StudioPreview = require(script.StudioPreview)
@@ -261,7 +262,7 @@ function ConductorController:Start()
 	local nextInspectAt = 0
 	local queuedTicket: Target? = nil
 	local pendingTicket: Target? = nil
-	local selectedEject: Target? = nil
+	local dialogTarget: Target? = nil
 	local requestInspect: (string, Tool) -> ()
 	local requestEject: (string) -> ()
 
@@ -329,20 +330,24 @@ function ConductorController:Start()
 	end
 
 	local function closeDialog()
-		selectedEject = nil
+		dialogTarget = nil
 		dialog.Visible = false
 		updatePromptVisibility()
 	end
 
 	local function showTicket(id: string, tool: string, data: TicketData)
 		local target = pendingTicket
-		if tool ~= "Ticket" or not target or target.id ~= id or not isCurrent(target) or dialog.Visible or mirrorShade.Visible then
+		if tool ~= "Ticket" or not target or target.id ~= id then
+			return
+		end
+		pendingTicket = nil
+		if not canReach(target) or dialog.Visible or mirrorShade.Visible then
 			return
 		end
 		if type(data) ~= "table" or type(data.Route) ~= "string" or type(data.Date) ~= "string" then
 			return
 		end
-		pendingTicket = nil
+		dialogTarget = target
 		dialogPanel.BackgroundColor3 = PAPER
 		dialogTitle.TextColor3 = PANEL
 		dialogTitle.Text = Strings.get("conductor.ticket")
@@ -368,7 +373,7 @@ function ConductorController:Start()
 	local function showEject(target: Target)
 		queuedTicket = nil
 		pendingTicket = nil
-		selectedEject = target
+		dialogTarget = target
 		dialogPanel.BackgroundColor3 = PANEL
 		dialogTitle.TextColor3 = TEXT
 		dialogTitle.Text = Strings.get("conductor.eject_title")
@@ -403,7 +408,7 @@ function ConductorController:Start()
 		target.eject:Destroy()
 		targets[target.model] = nil
 		seenByFlashlight[target.model] = nil
-		if target == selectedEject then
+		if target == dialogTarget then
 			closeDialog()
 		end
 		if target == queuedTicket then
@@ -462,6 +467,9 @@ function ConductorController:Start()
 	local function refreshCabin()
 		local bus = currentBus()
 		local models = refreshTargets(bus)
+		if dialogTarget and not canReach(dialogTarget) then
+			closeDialog()
+		end
 		if not previewMode then
 			local tool = Flashlight.find(player.Character)
 			local held = tool or Flashlight.find(player:FindFirstChildOfClass("Backpack"))
@@ -556,7 +564,7 @@ function ConductorController:Start()
 			setMirror(true)
 		end
 	end)
-	mirrorClose.Activated:Connect(function()
+	ModalInput.bind(mirrorShade, mirrorClose, screen.DisplayOrder, function()
 		setMirror(false)
 	end)
 	lightButton.Activated:Connect(function()
@@ -575,9 +583,9 @@ function ConductorController:Start()
 			end
 		end
 	end)
-	dialogClose.Activated:Connect(closeDialog)
+	ModalInput.bind(dialog, dialogClose, screen.DisplayOrder, closeDialog)
 	confirm.Activated:Connect(function()
-		local target = selectedEject
+		local target = dialogTarget
 		closeDialog()
 		if target and canReach(target) then
 			requestEject(target.id)

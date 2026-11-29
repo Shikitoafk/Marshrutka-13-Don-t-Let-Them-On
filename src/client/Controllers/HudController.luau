@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+local ModalInput = require(script.Parent.Parent.ModalInput)
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AnomalyTypes = require(Shared:WaitForChild("AnomalyTypes"))
@@ -211,7 +212,7 @@ local function makeGuide(screen: ScreenGui): (Frame, { [string]: TextLabel })
 	close.AnchorPoint = Vector2.new(0, 1)
 	close.Position = UDim2.fromScale(0.05, 0.96)
 	close.Size = UDim2.fromScale(0.9, 0.19)
-	close.Activated:Connect(function()
+	ModalInput.bind(backdrop, close, screen.DisplayOrder, function()
 		backdrop.Visible = false
 	end)
 	return backdrop, hints
