@@ -259,6 +259,8 @@ function ConductorController:Start()
 	local battery = Config.FLASHLIGHT_BATTERY
 	local lightOn = false
 	local busStopped, doorsOpen = false, false
+	local waitingStop: number? = nil
+	local waitingZone: BasePart? = nil
 	local tickConnection: RBXScriptConnection? = nil
 	local targets: { [Model]: Target } = {}
 	local seenByFlashlight: { [Model]: boolean } = {}
@@ -515,6 +517,28 @@ function ConductorController:Start()
 		local now = os.clock()
 		sendQueuedTicket(now)
 		if lightOn then
+			-- Late runners can show a flashlight clue before boarding.
+			-- Only models in Bus.Passengers have targets for inspection or ejection.
+			if doorsOpen and waitingStop then
+				local map = Workspace:FindFirstChild("Map")
+				local stops = if map then map:FindFirstChild("Stops") else nil
+				if stops and (not waitingZone or waitingZone.Parent ~= stops) then
+					waitingZone = nil
+					for _, zone in stops:GetChildren() do
+						if zone:IsA("BasePart") and zone:GetAttribute("StopIndex") == waitingStop then
+							waitingZone = zone
+							break
+						end
+					end
+				end
+				if waitingZone and waitingZone.Parent == stops then
+					for _, model in waitingZone:GetChildren() do
+						if model:IsA("Model") and type(model:GetAttribute("PassengerId")) == "string" then
+							table.insert(models, model)
+						end
+					end
+				end
+			end
 			for _, model in flashlight.update(models) do
 				local target = targets[model]
 				if not seenByFlashlight[model] and now >= nextInspectAt and canReach(target) then
@@ -580,6 +604,7 @@ function ConductorController:Start()
 			isGhost = false
 			battery = Config.FLASHLIGHT_BATTERY
 			busStopped, doorsOpen = false, false
+			waitingStop, waitingZone = nil, nil
 			nextInspectAt = 0
 			updateLightButton()
 		end
@@ -673,6 +698,10 @@ function ConductorController:Start()
 	requestDoors = function(open)
 		doorsRemote:FireServer(open)
 	end
+	Remotes.Event("StopChanged").OnClientEvent:Connect(function(index: number, _name: string, phase: string)
+		waitingStop = if phase == "AtStop" then index else nil
+		waitingZone = nil
+	end)
 	Remotes.Event("BusState").OnClientEvent:Connect(function(speed: number, _health: number, open: boolean)
 		busStopped, doorsOpen = math.abs(speed) < 1, open
 		if screen.Enabled then updateDoorButton(currentBus()) end
