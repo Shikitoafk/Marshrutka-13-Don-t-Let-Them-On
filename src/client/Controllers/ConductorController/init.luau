@@ -541,7 +541,7 @@ function ConductorController:Start()
 			end
 			for _, model in flashlight.update(models) do
 				local target = targets[model]
-				if not seenByFlashlight[model] and now >= nextInspectAt and canReach(target) then
+				if target and not seenByFlashlight[model] and now >= nextInspectAt and canReach(target) then
 					seenByFlashlight[model] = true
 					nextInspectAt = now + Config.INSPECT_COOLDOWN
 					requestInspect(target.id, "Flashlight")
