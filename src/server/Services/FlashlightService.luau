@@ -13,6 +13,9 @@ local RateLimit = require(script.Parent.Parent.RateLimit)
 local AIM_RATE = 12
 local SYNC_INTERVAL = 0.1
 local TOGGLE_COOLDOWN = 0.2
+local ARM_PITCH_LIMIT = math.rad(70)
+
+type Arm = { shoulder: Motor6D | Attachment, rest: CFrame }
 
 type Lamp = {
 	tool: Tool,
@@ -23,6 +26,7 @@ type Lamp = {
 	beamEnd: Attachment,
 	rayParams: RaycastParams,
 	nextToggleAt: number,
+	arm: Arm?,
 }
 
 local FlashlightService = {}
@@ -117,8 +121,41 @@ local function updateBeam(lamp: Lamp)
 	lamp.beam.Width1 = math.max(lamp.beam.Width0, length * 2 * math.tan(math.rad(lamp.light.Angle / 2)))
 end
 
+local function findArm(character: Instance): Arm?
+	local joint = character:FindFirstChild("RightShoulder", true) or character:FindFirstChild("Right Shoulder", true)
+	if joint and joint:IsA("Motor6D") then return { shoulder = joint, rest = joint.C0 } end
+	if joint and joint:IsA("AnimationConstraint") and joint.Attachment0 then
+		return { shoulder = joint.Attachment0, rest = joint.Attachment0.CFrame }
+	end
+	return nil
+end
+
+local function setArm(arm: Arm, pitch: number)
+	local shoulder, rest = arm.shoulder, arm.rest
+	if not shoulder.Parent then return end
+	local offset = if pitch == 0 then rest else CFrame.new(rest.Position) * CFrame.Angles(pitch, 0, 0) * rest.Rotation
+	-- The replicated joint offset keeps the arm and the lens in the same pose on other clients.
+	if shoulder:IsA("Motor6D") then
+		shoulder.C0 = offset
+	else
+		shoulder.CFrame = offset
+	end
+end
+
+local function restoreArm(lamp: Lamp)
+	if lamp.arm then setArm(lamp.arm, 0) end
+	lamp.arm = nil
+end
+
 local function setOn(lamp: Lamp, enabled: boolean)
-	if enabled then updateBeam(lamp) end
+	if enabled then
+		local character = lamp.tool.Parent
+		lamp.arm = if character then findArm(character) else nil
+		lamp.tool:SetAttribute("FlashlightArmRest", if lamp.arm then lamp.arm.rest else nil)
+		updateBeam(lamp)
+	else
+		restoreArm(lamp)
+	end
 	lamp.light.Enabled = enabled
 	lamp.beam.Enabled = enabled
 	lamp.lens.Material = if enabled then Enum.Material.Neon else Enum.Material.SmoothPlastic
@@ -172,6 +209,7 @@ function FlashlightService:Start()
 		local lamp = lamps[player]
 		if lamp then
 			lamps[player] = nil
+			restoreArm(lamp)
 			lamp.tool:Destroy()
 		end
 	end
@@ -207,6 +245,10 @@ function FlashlightService:Start()
 		if not (length >= 0.99 and length <= 1.01) then return end
 		local lamp = lamps[player]
 		if not lamp or not lamp.light.Enabled or lamp.tool.Parent ~= player.Character or not canUse(player) then return end
+		if lamp.arm then
+			local pitch = math.clamp(math.asin(math.clamp(direction.Y, -1, 1)), -ARM_PITCH_LIMIT, ARM_PITCH_LIMIT)
+			setArm(lamp.arm, pitch)
+		end
 		local pose = CFrame.lookAlong(lamp.pivot.WorldPosition, direction)
 		lamp.pivot.CFrame = lamp.lens.CFrame:ToObjectSpace(pose)
 		updateBeam(lamp)

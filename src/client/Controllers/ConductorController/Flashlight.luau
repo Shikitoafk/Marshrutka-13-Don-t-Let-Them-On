@@ -6,6 +6,7 @@ local SoundService = game:GetService("SoundService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local ClientSettings = require(script.Parent.Parent.Parent.ClientSettings)
+local AimPose = require(script.Parent.AimPose)
 local LightReaction = require(script.Parent.LightReaction)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -145,6 +146,7 @@ function Flashlight.new(previewMode: boolean)
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	local reaction = LightReaction.new()
+	local aimPose = AimPose.new()
 	local isOn = false
 	local pulseAt = -math.huge
 	local view: CFrame? = nil
@@ -256,10 +258,15 @@ function Flashlight.new(previewMode: boolean)
 		end
 	end
 
-	local function updateBeam(character: Model?)
+	local function updateBeam(character: Model?, dt: number)
 		local camera = Workspace.CurrentCamera
 		local tool = Flashlight.find(character)
 		local pivot, lamp = getLamp(tool)
+		if isOn and camera and character and tool and lamp then
+			aimPose.update(character, tool, camera.CFrame.LookVector, dt)
+		else
+			aimPose.clear()
+		end
 		if tool ~= renderedTool then
 			clearReplicatedLight()
 			renderedTool = tool
@@ -325,8 +332,8 @@ function Flashlight.new(previewMode: boolean)
 		end
 	end
 
-	local function render(character: Model?)
-		updateBeam(character)
+	local function render(character: Model?, dt: number)
+		updateBeam(character, dt)
 		local fade = if ClientSettings.get().ReducedEffects then 0.6 else 0.6 + 0.12 * math.sin(os.clock() * 18)
 		for part, original in originalTransparency do
 			setTransparency(part, math.max(original, fade))
@@ -349,6 +356,7 @@ function Flashlight.new(previewMode: boolean)
 		else
 			view = nil
 			localPose = nil
+			aimPose.clear()
 			table.clear(ghostParts)
 			table.clear(litEyes)
 			clearUnused()
@@ -359,8 +367,8 @@ function Flashlight.new(previewMode: boolean)
 	local function setActive(active: boolean, player: Player)
 		if active then
 			emitter.Parent = Workspace
-			RunService:BindToRenderStep(RENDER_STEP, Enum.RenderPriority.Camera.Value + 1, function()
-				render(player.Character)
+			RunService:BindToRenderStep(RENDER_STEP, Enum.RenderPriority.Camera.Value + 1, function(dt)
+				render(player.Character, dt)
 			end)
 		else
 			RunService:UnbindFromRenderStep(RENDER_STEP)
