@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 local ClientSettings = require(script.Parent.Parent.ClientSettings)
+local NightLighting = require(script.Parent.Parent.Art.Lighting)
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -34,26 +35,6 @@ local stopChime: Sound? = nil
 local FLICKER_STEP = 0.25
 local BLACKOUT_DURATION = 1.8
 local CABIN_BRIGHTNESS_SCALE = 0.36
-
-local function setNight()
-	Lighting.ClockTime = 0.3
-	Lighting.Brightness = 1.4
-	Lighting.Ambient = Color3.fromRGB(36, 41, 59)
-	Lighting.OutdoorAmbient = Color3.fromRGB(25, 30, 45)
-	Lighting.FogColor = Color3.fromRGB(10, 12, 20)
-	Lighting.FogStart = 38
-	Lighting.FogEnd = 165
-
-	-- Atmosphere заменяет обычный туман Lighting, если он уже есть в плейсе.
-	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
-	if atmosphere then
-		atmosphere.Color = Color3.fromRGB(38, 48, 70)
-		atmosphere.Decay = Lighting.FogColor
-		atmosphere.Density = 0.37
-		atmosphere.Haze = 1.3
-		atmosphere.Glare = 0
-	end
-end
 
 local function makeSound(name: string, id: string, parent: Instance, volume: number, looped: boolean): Sound?
 	if id == "" or id == "rbxassetid://0" then
@@ -90,7 +71,7 @@ function AtmosphereController:PlayStopChime()
 end
 
 function AtmosphereController:Start()
-	setNight()
+	NightLighting.applyBase()
 	local blackout = Instance.new("ColorCorrectionEffect")
 	blackout.Name = "MarshrutkaBlackout"
 	blackout.Brightness = -0.36
