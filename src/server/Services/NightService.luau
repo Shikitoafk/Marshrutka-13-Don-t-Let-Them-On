@@ -147,7 +147,10 @@ function NightService:StartRun(riders: { Player })
 	if Nights[selected].Events.Shadow then
 		local legs = {}
 		for leg = 1, #Config.STOP_NAMES - 1 do
-			table.insert(legs, leg)
+			-- не на перегоне поломки: они друг друга не пускают, и одно из событий молча пропадало (Q03)
+			if leg ~= breakdownLeg then
+				table.insert(legs, leg)
+			end
 		end
 		for _ = 1, math.min(Config.SHADOW_BLACKOUTS_PER_NIGHT, #legs) do
 			shadowLegs[table.remove(legs, math.random(#legs)) :: number] = true
