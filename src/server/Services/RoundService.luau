@@ -82,6 +82,7 @@ function RoundService:Start()
 	local countdownEndsAt = 0
 	local boarded: { [Player]: boolean } = {}
 	local lastReadyAt: { [Player]: number } = {}
+	local runNumber = 0 -- M02.4: растёт с каждым рейсом сервера (повтор записи того же рейса DataService отбросит)
 
 	-- Высота пола — от сиденья водителя: так работает и с настоящим автобусом, не только с greybox.
 	local floorY = root.CFrame:PointToObjectSpace(driverSeat.Position).Y - driverSeat.Size.Y / 2
@@ -148,6 +149,14 @@ function RoundService:Start()
 			for _, player in riders do
 				notify:FireClient(player, "notify.trip_finished", "Good")
 			end
+			-- M02.4: «рейс без пропусков» — DataService сам проверит, что маска полная (до ResetRun флаги ещё целы)
+			local data = registry.DataService
+			if data and data.RecordFullRoute then
+				local mask = route:GetOpenedMask()
+				for _, player in riders do
+					task.spawn(data.RecordFullRoute, data, player, runNumber, mask) -- ходит в профиль
+				end
+			end
 		end
 		local anomalies, ghosts = registry.AnomalyService, registry.GhostService
 		if anomalies then
@@ -182,6 +191,12 @@ function RoundService:Start()
 			end
 			state = "Lobby"
 			broadcast()
+			local analytics = registry.AnalyticsService
+			if analytics then
+				for _, player in Players:GetPlayers() do
+					analytics:EnterDepot(player) -- M01: снова в депо после итогов
+				end
+			end
 		end)
 	end
 
@@ -236,6 +251,7 @@ function RoundService:Start()
 			broadcast()
 			return
 		end
+		runNumber += 1
 		roles:AssignRoles(riders) -- сначала каждому RoleAssigned,
 		state = "Running"
 		broadcast() -- потом RoundState("Running"),
@@ -272,6 +288,10 @@ function RoundService:Start()
 		end
 		lastReadyAt[player] = time()
 		setReady(player, isReady)
+		local analytics = registry.AnalyticsService
+		if isReady and analytics then
+			analytics:Ready(player) -- M01: воронка депо → ночь
+		end
 		if next(ready) == nil then
 			state = "Lobby" -- все передумали — отсчёт отменяется
 		elseif state == "Lobby" then
@@ -287,6 +307,10 @@ function RoundService:Start()
 			roles:AddConductor(player)
 		end
 		roundState:FireClient(player, state, snapshot())
+		local analytics = registry.AnalyticsService
+		if analytics and not table.find(riders, player) then
+			analytics:EnterDepot(player) -- M01: зашёл в депо (не сразу в идущий рейс)
+		end
 		local nights = registry.NightService
 		if state == "Running" and nights and table.find(riders, player) then
 			nights:SendInfo(player)

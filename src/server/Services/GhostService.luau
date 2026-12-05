@@ -116,6 +116,10 @@ function GhostService:Take(player: Player, reason: string)
 		notify:FireClient(other, "notify.player_taken", "Bad", { player = player.DisplayName })
 	end
 	ghostState:FireClient(player, true, stateData(reason))
+	local analytics = registry.AnalyticsService
+	if analytics then
+		analytics:Taken(player, reason) -- M01
+	end
 	checkAllTaken()
 end
 

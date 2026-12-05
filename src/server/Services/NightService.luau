@@ -48,6 +48,17 @@ local function notifyRiders(key: string, kind: string, params: { [string]: any }
 	end
 end
 
+-- M02.2: событие случилось — открыть карточку «События» в журнале у всех в рейсе (профиль может подождать)
+local function journalEvent(id: string)
+	local round, data = registry.RoundService, registry.DataService
+	if not (round and data and data.RecordJournalEntry) then
+		return
+	end
+	for _, player in round:GetRiders() do
+		task.spawn(data.RecordJournalEntry, data, player, "Events", id)
+	end
+end
+
 local attach = Outfit.attach
 
 -- Форма контролёра: одежда снята, тело в цвет формы, фуражка; у настоящего — золотой жетон на груди.
@@ -382,6 +393,7 @@ function NightService:Start()
 		sendBreakdown(true, Workspace:GetServerTimeNow() + Config.BREAKDOWN_TIMEOUT)
 		notifyRiders("notify.breakdown", "Warn")
 		log("поломка: мотор заглох")
+		journalEvent("Breakdown")
 		task.delay(Config.BREAKDOWN_TIMEOUT, function()
 			if run ~= runId or hatch ~= part then
 				return -- завели, или рейс кончился
@@ -596,6 +608,7 @@ function NightService:Start()
 		folder.Parent = Workspace:FindFirstChild("Map") or Workspace
 		fakeVisual = folder
 		log(`фальшивая остановка на перегоне {leg}`)
+		journalEvent("FakeStop")
 	end
 
 	route.StopChanged:Connect(function(index: number, _name: string, phase: string)

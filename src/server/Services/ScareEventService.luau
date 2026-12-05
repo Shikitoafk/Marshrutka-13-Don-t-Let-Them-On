@@ -26,8 +26,12 @@ local function send(name: string, data: { [string]: any })
 		return
 	end
 	local scareEvent = Remotes.Event("ScareEvent")
+	local journal = registry.DataService
 	for _, player in round:GetRiders() do
 		scareEvent:FireClient(player, name, data)
+		if journal and journal.RecordJournalEntry then
+			task.spawn(journal.RecordJournalEntry, journal, player, "Events", name) -- M02.2: карточка «События»
+		end
 	end
 	if game:GetService("RunService"):IsStudio() then
 		print(`[Scare] {name}`) -- пока нет клиента (T19), проверять по этим строкам
