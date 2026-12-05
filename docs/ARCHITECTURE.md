@@ -77,6 +77,9 @@
 
 Серверный `FlashlightService` (фонарь-Tool, батарея, B10) — владелец CX.
 
+Агент **GX** (Graphics, A01): `src/client/Art/*`, `src/server/Art/*`, `src/shared/ArtConfig.luau`, `src/server/Outfit.luau`
+(передан от CC 05.12), `assets/models/*`. Только внешний вид: геометрию и точки из контракта карты не двигает, логику не трогает.
+
 Общие модули CX: `src/shared/Strings.luau`, `src/shared/Cosmetics.luau`, `src/shared/PlayerSettings.luau`; клиентские `src/client/ClientSettings.luau`, `src/client/SettingsAudio.luau`.
 
 ## Что код ожидает в Workspace (договорённость с теми, кто строит карту)
