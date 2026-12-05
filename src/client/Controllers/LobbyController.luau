@@ -186,6 +186,11 @@ function LobbyController:Start()
 	local readyButton = makeButton(panel, "ReadyButton", 0.06, 0.34)
 	local metaButton = makeButton(panel, "OpenDepotPages", 0.44, 0.29)
 	metaButton.Text = Strings.get("meta.open")
+	local updatesButton = makeButton(panel, "OpenUpdates", 0.58, 0.36)
+	updatesButton.AnchorPoint = Vector2.zero
+	updatesButton.Position = UDim2.fromScale(0.58, 0.025)
+	updatesButton.Size = UDim2.fromScale(0.36, 0.15)
+	updatesButton.Text = DepotPages.updateTitle()
 	local howToPlay = makeButton(panel, "HowToPlay", 0.77, 0.17)
 	howToPlay.Text = "?"
 	local choose = makeButton(panel, "ChooseNight", 0.48, 0.46)
@@ -226,7 +231,8 @@ function LobbyController:Start()
 	end
 
 	local openPages, closePages = DepotPages.mount(screen, panel)
-	metaButton.Activated:Connect(openPages)
+	metaButton.Activated:Connect(function() openPages(nil) end)
+	updatesButton.Activated:Connect(function() openPages("Updates") end)
 	local openTutorial, closeTutorial = HowToPlay.mount(screen, panel)
 	local previewTutorial = studio and Workspace:GetAttribute("StudioTutorialPreview") == true
 	local tutorialOpened = false

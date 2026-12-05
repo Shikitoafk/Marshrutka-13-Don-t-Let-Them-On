@@ -7,10 +7,11 @@ local Style = require(script.Style)
 local UI = Style.UI
 
 local DepotPages = {}
-local PAGES = { require(script.Journal), require(script.Daily), require(script.Quests) }
+local Updates = require(script.Updates)
+local PAGES = { require(script.Journal), require(script.Daily), require(script.Quests), Updates }
 local DISPLAY_ORDER = 13
 
-function DepotPages.mount(screen: ScreenGui, lobby: Frame): (() -> (), () -> ())
+function DepotPages.mount(screen: ScreenGui, lobby: Frame): ((string?) -> (), () -> ())
 	local lobbyOrder = screen.DisplayOrder
 	local shade = Instance.new("Frame")
 	shade.Name = "DepotPages"
@@ -74,11 +75,17 @@ function DepotPages.mount(screen: ScreenGui, lobby: Frame): (() -> (), () -> ())
 		end
 	end
 
-	local function open()
+	local function open(pageId: string?)
 		if not lobby.Visible then return end
 		lobby.Visible = false
 		screen.DisplayOrder = DISPLAY_ORDER
 		shade.Visible = true
+		for index, page in PAGES do
+			if page.Id == pageId then
+				show(index)
+				return
+			end
+		end
 		show(1)
 	end
 	local function hide()
@@ -91,6 +98,10 @@ function DepotPages.mount(screen: ScreenGui, lobby: Frame): (() -> (), () -> ())
 	end
 	ModalInput.bind(shade, close, DISPLAY_ORDER, hide)
 	return open, hide
+end
+
+function DepotPages.updateTitle(): string
+	return Strings.get("updates.button", { count = Updates.Count })
 end
 
 return DepotPages

@@ -17,6 +17,7 @@ local Nights = require(Shared:WaitForChild("Nights"))
 local PlayerSettings = require(Shared:WaitForChild("PlayerSettings"))
 local Quests = require(Shared:WaitForChild("Quests"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local FavoriteVerifier = require(script.Parent.Parent.FavoriteVerifier)
 
 local AUTOSAVE_INTERVAL = 2 * 60
 local LOAD_RETRY_INTERVAL = 30
@@ -44,6 +45,7 @@ export type Profile = {
 	Journal: Journal,
 	Daily: Daily,
 	Quests: QuestBook,
+	FavoriteRewarded: boolean,
 }
 
 type Session = {
@@ -53,6 +55,8 @@ type Session = {
 	profile: Profile?,
 	tutorialOffered: boolean,
 	lastFullRoute: number,
+	favoritePending: boolean,
+	favoriteNextCall: number,
 	expiresAt: number,
 	loading: boolean,
 	recovering: boolean,
@@ -77,6 +81,7 @@ local rounds: { GetRiders: (any) -> { Player } }? = nil
 local analytics: { Purchase: (any, Player, "tenge", string) -> () }? = nil
 local cosmeticLastCall: { [Player]: number } = {}
 local cosmeticBusy: { [Player]: boolean } = {}
+local favoriteSupported = false
 setmetatable(cosmeticLastCall, { __mode = "k" })
 setmetatable(cosmeticBusy, { __mode = "k" })
 
@@ -173,6 +178,7 @@ local function readProfile(raw: any): Profile
 			Day = readQuestPeriod(quests.Day, periods.Day, Quests.Goals.Day),
 			Week = readQuestPeriod(quests.Week, periods.Week, Quests.Goals.Week),
 		},
+		FavoriteRewarded = data.FavoriteRewarded == true,
 	}
 end
 
@@ -196,6 +202,7 @@ local function copyProfile(profile: Profile): Profile
 			Day = { Period = profile.Quests.Day.Period, Counts = table.clone(profile.Quests.Day.Counts) },
 			Week = { Period = profile.Quests.Week.Period, Counts = table.clone(profile.Quests.Week.Counts) },
 		},
+		FavoriteRewarded = profile.FavoriteRewarded,
 	}
 end
 
@@ -342,6 +349,7 @@ local function loadSession(session: Session)
 		if not session.closing and session.player.Parent == Players then
 			grantDaily(profile)
 			session.player:SetAttribute("ShowTutorial", not session.tutorialOffered)
+			session.player:SetAttribute("FavoriteRewardAvailable", favoriteSupported and FavoriteVerifier.available())
 			session.player:SetAttribute("UnlockedNight", profile.UnlockedNight)
 			for _, category: Cosmetics.Category in Cosmetics.Categories do
 				session.player:SetAttribute("Equipped" .. category, profile.Equipped[category])
@@ -375,6 +383,8 @@ local function openSession(player: Player): Session?
 		profile = nil,
 		tutorialOffered = false,
 		lastFullRoute = 0,
+		favoritePending = false,
+		favoriteNextCall = 0,
 		expiresAt = 0,
 		loading = true,
 		recovering = false,
@@ -417,6 +427,7 @@ local function saveSession(session: Session, final: boolean)
 		record.Journal = snapshot.Journal
 		record.Daily = snapshot.Daily
 		record.Quests = snapshot.Quests
+		record.FavoriteRewarded = snapshot.FavoriteRewarded
 		record.TutorialOffered = tutorialOffered
 		metadata.SessionId = if final then nil else session.id
 		metadata.SessionExpiresAt = if final then nil else os.time() + LEASE_DURATION
@@ -638,10 +649,46 @@ local function cosmeticAction(player: Player, action: unknown, category: unknown
 	return true, if action == "Equip" then "cosmetics.equipped" else "shop.owned"
 end
 
+local function favoriteReward(player: Player): string
+	if not FavoriteVerifier.available() then return "favorite.unavailable" end
+	local session = sessions[player]
+	local profile = if session then session.profile else nil
+	if not (session and profile) or session.closing or session.expiresAt <= os.time() or shuttingDown then
+		return "favorite.unavailable"
+	end
+	if profile.FavoriteRewarded then return "favorite.received" end
+	local round = rounds
+	if round and table.find(round:GetRiders(), player) then return "favorite.unavailable" end
+	local now = os.clock()
+	if session.favoritePending or now < session.favoriteNextCall then return "favorite.wait" end
+	session.favoritePending, session.favoriteNextCall = true, now + FavoriteVerifier.RetrySeconds
+	local confirmed = FavoriteVerifier.check(player.UserId)
+	session.favoritePending = false
+	if sessions[player] ~= session or session.profile ~= profile or session.closing or session.expiresAt <= os.time()
+		or shuttingDown or (round and table.find(round:GetRiders(), player))
+	then return "favorite.unavailable" end
+	if confirmed == nil then return "favorite.unavailable" end
+	if not confirmed then return "favorite.missing" end
+	local balance = asInteger(profile.Tenge + Config.FINISH_BONUS)
+	if not balance then return "favorite.unavailable" end
+	profile.Tenge, profile.FavoriteRewarded = balance, true
+	publishTenge(player, balance)
+	return "favorite.received"
+end
+
 function DataService:Init(services: { [string]: any })
 	monetization = services.MonetizationService
 	rounds = services.RoundService
 	analytics = services.AnalyticsService
+	-- Оркестратор регистрирует функцию сети. Старые сборки продолжают загружать профиль.
+	local favoriteAvailable, favoriteRemote = pcall(Remotes.Function, "FavoriteReward")
+	favoriteSupported = favoriteAvailable
+	if favoriteAvailable then
+		favoriteRemote.OnServerInvoke = function(player: Player, ...: unknown): string
+			if select("#", ...) ~= 0 then return "favorite.unavailable" end
+			return favoriteReward(player)
+		end
+	end
 	Remotes.Function("GetProfile").OnServerInvoke = function(player)
 		local session = sessions[player]
 		local profile = if session and not session.closing and session.expiresAt > os.time() and not shuttingDown then session.profile else nil
