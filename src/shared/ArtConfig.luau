@@ -48,4 +48,27 @@ for _, wardrobe in passengerWardrobes do
 	table.freeze(wardrobe)
 end
 
-return table.freeze({ PassengerWardrobes = table.freeze(passengerWardrobes) })
+local uiPalette = table.freeze({
+	Background = Color3.fromRGB(11, 18, 27),
+	Panel = Color3.fromRGB(21, 34, 47),
+	Surface = Color3.fromRGB(35, 53, 68),
+	Border = Color3.fromRGB(97, 124, 141),
+	Text = Color3.fromRGB(246, 239, 218),
+	MutedText = Color3.fromRGB(174, 192, 203),
+	Primary = Color3.fromRGB(249, 187, 95),
+	PrimaryText = Color3.fromRGB(33, 23, 13),
+	PrimaryHover = Color3.fromRGB(255, 207, 128),
+	Focus = Color3.fromRGB(143, 198, 225),
+	Success = Color3.fromRGB(151, 215, 174),
+	Warning = Color3.fromRGB(255, 207, 128),
+	Danger = Color3.fromRGB(250, 142, 128),
+	BodyFont = Enum.Font.GothamMedium,
+	HeadingFont = Enum.Font.GothamBold,
+	CornerRadius = UDim.new(0, 8),
+	MinTouchSize = Vector2.new(48, 48),
+})
+
+return table.freeze({
+	PassengerWardrobes = table.freeze(passengerWardrobes),
+	UI = uiPalette,
+})
