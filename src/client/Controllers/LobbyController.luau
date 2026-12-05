@@ -12,6 +12,7 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 local Strings = require(Shared:WaitForChild("Strings"))
 
 local HowToPlay = require(script.Parent.Parent.HowToPlay)
+local DepotPages = require(script.Parent.Parent.DepotPages)
 
 local LobbyController = {}
 
@@ -182,7 +183,9 @@ function LobbyController:Start()
 	listLayout.Padding = UDim.new(0, 5)
 	listLayout.Parent = list
 
-	local readyButton = makeButton(panel, "ReadyButton", 0.06, 0.49)
+	local readyButton = makeButton(panel, "ReadyButton", 0.06, 0.34)
+	local metaButton = makeButton(panel, "OpenDepotPages", 0.44, 0.29)
+	metaButton.Text = Strings.get("meta.open")
 	local howToPlay = makeButton(panel, "HowToPlay", 0.77, 0.17)
 	howToPlay.Text = "?"
 	local choose = makeButton(panel, "ChooseNight", 0.48, 0.46)
@@ -222,6 +225,8 @@ function LobbyController:Start()
 		nightButtons[index] = button
 	end
 
+	local openPages, closePages = DepotPages.mount(screen, panel)
+	metaButton.Activated:Connect(openPages)
 	local openTutorial, closeTutorial = HowToPlay.mount(screen, panel)
 	local previewTutorial = studio and Workspace:GetAttribute("StudioTutorialPreview") == true
 	local tutorialOpened = false
@@ -229,6 +234,7 @@ function LobbyController:Start()
 	local function openOnce()
 		tutorialOpened = true
 		nightPanel.Visible = false
+		closePages()
 		openTutorial()
 	end
 
@@ -383,6 +389,7 @@ function LobbyController:Start()
 			maybeOpenTutorial()
 		else
 			nightPanel.Visible = false
+			closePages()
 			closeTutorial()
 		end
 	end

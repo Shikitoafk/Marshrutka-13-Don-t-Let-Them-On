@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Cosmetics = require(Shared:WaitForChild("Cosmetics"))
+local JournalEntries = require(Shared:WaitForChild("JournalEntries"))
 local Nights = require(Shared:WaitForChild("Nights"))
 local PlayerSettings = require(Shared:WaitForChild("PlayerSettings"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
@@ -23,6 +24,9 @@ local SHUTDOWN_TIMEOUT = 29 -- Roblox даёт серверу 30 секунд.
 local MAX_SAFE_INTEGER = 2 ^ 53 - 1
 
 type StatName = "Runs" | "Wins" | "Caught"
+type JournalCategory = "Anomalies" | "Events" | "Endings"
+type Found = { [string]: boolean }
+type Journal = { Anomalies: Found, Events: Found, Endings: Found }
 export type Profile = {
 	Tenge: number,
 	Stats: { [StatName]: number },
@@ -32,6 +36,7 @@ export type Profile = {
 	OwnedCosmetics: { [string]: boolean },
 	Equipped: { [Cosmetics.Category]: string },
 	Settings: PlayerSettings.Values,
+	Journal: Journal,
 }
 
 type Session = {
@@ -74,6 +79,16 @@ local function asInteger(value: any): number?
 	return nil
 end
 
+local function readDiscoveries(raw: any, ids: { string }): Found
+	local found: Found = {}
+	if type(raw) == "table" then
+		for _, id in ids do
+			if raw[id] == true then found[id] = true end
+		end
+	end
+	return found
+end
+
 local function readProfile(raw: any): Profile
 	local data = if type(raw) == "table" then raw else {}
 	local stats = if type(data.Stats) == "table" then data.Stats else {}
@@ -81,6 +96,7 @@ local function readProfile(raw: any): Profile
 	local bestStars: { [string]: number } = {}
 	local owned: { [string]: boolean } = {}
 	local equipped: { [Cosmetics.Category]: string } = {}
+	local journal = if type(data.Journal) == "table" then data.Journal else {}
 	for _, category: Cosmetics.Category in Cosmetics.Categories do
 		for _, item in Cosmetics.list(category) do
 			if item.Id == Cosmetics.Default[category] or (type(data.OwnedCosmetics) == "table" and data.OwnedCosmetics[item.Id] == true) then
@@ -106,6 +122,9 @@ local function readProfile(raw: any): Profile
 			end
 		end
 	end
+	local endings = readDiscoveries(journal.Endings, JournalEntries.Endings)
+	local bestFinalStars = bestStars[tostring(#Nights)]
+	if bestFinalStars then endings[if bestFinalStars >= 2 then "Good" else "Bad"] = true end
 	return {
 		Tenge = asInteger(data.Tenge) or 0,
 		Stats = {
@@ -119,6 +138,11 @@ local function readProfile(raw: any): Profile
 		OwnedCosmetics = owned,
 		Equipped = equipped,
 		Settings = PlayerSettings.normalize(data.Settings) or table.clone(PlayerSettings.Default),
+		Journal = {
+			Anomalies = readDiscoveries(journal.Anomalies, JournalEntries.Anomalies),
+			Events = readDiscoveries(journal.Events, JournalEntries.Events),
+			Endings = endings,
+		},
 	}
 end
 
@@ -132,6 +156,11 @@ local function copyProfile(profile: Profile): Profile
 		OwnedCosmetics = table.clone(profile.OwnedCosmetics),
 		Equipped = table.clone(profile.Equipped),
 		Settings = table.clone(profile.Settings),
+		Journal = {
+			Anomalies = table.clone(profile.Journal.Anomalies),
+			Events = table.clone(profile.Journal.Events),
+			Endings = table.clone(profile.Journal.Endings),
+		},
 	}
 end
 
@@ -326,6 +355,7 @@ local function saveSession(session: Session, final: boolean)
 		record.OwnedCosmetics = snapshot.OwnedCosmetics
 		record.Equipped = snapshot.Equipped
 		record.Settings = snapshot.Settings
+		record.Journal = snapshot.Journal
 		record.TutorialOffered = tutorialOffered
 		metadata.SessionId = if final then nil else session.id
 		metadata.SessionExpiresAt = if final then nil else os.time() + LEASE_DURATION
@@ -389,6 +419,19 @@ function DataService:GetUnlockedNight(player: Player): number
 	return if profile then profile.UnlockedNight else 1
 end
 
+-- Сервер вызывает после того, как запись больше не раскрывает аномалию текущего рейса.
+function DataService:RecordJournalEntry(player: Player, category: JournalCategory, id: string): boolean
+	if (category ~= "Anomalies" and category ~= "Events" and category ~= "Endings")
+		or not table.find(JournalEntries[category], id)
+	then
+		return false
+	end
+	local profile = mutableProfile(player)
+	if not profile then return false end
+	profile.Journal[category][id] = true
+	return true
+end
+
 local function awardBadge(player: Player, id: number)
 	if id <= 0 or player.UserId <= 0 then return end
 	task.spawn(function()
@@ -410,6 +453,7 @@ function DataService:RecordNight(player: Player, night: number, stars: number): 
 
 	local key = tostring(night)
 	profile.BestStars[key] = math.max(profile.BestStars[key] or 0, stars)
+	if night == #Nights then profile.Journal.Endings[if stars >= 2 then "Good" else "Bad"] = true end
 	profile.UnlockedNight = math.max(profile.UnlockedNight, math.min(night + 1, #Nights))
 	player:SetAttribute("UnlockedNight", profile.UnlockedNight)
 	local badges: { [string]: number } = Config.BADGES
