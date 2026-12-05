@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Cosmetics = require(Shared:WaitForChild("Cosmetics"))
+local DailyRewards = require(Shared:WaitForChild("DailyRewards"))
 local JournalEntries = require(Shared:WaitForChild("JournalEntries"))
 local Nights = require(Shared:WaitForChild("Nights"))
 local PlayerSettings = require(Shared:WaitForChild("PlayerSettings"))
@@ -27,6 +28,7 @@ type StatName = "Runs" | "Wins" | "Caught"
 type JournalCategory = "Anomalies" | "Events" | "Endings"
 type Found = { [string]: boolean }
 type Journal = { Anomalies: Found, Events: Found, Endings: Found }
+type Daily = { Day: number, Step: number, Amount: number }
 export type Profile = {
 	Tenge: number,
 	Stats: { [StatName]: number },
@@ -37,6 +39,7 @@ export type Profile = {
 	Equipped: { [Cosmetics.Category]: string },
 	Settings: PlayerSettings.Values,
 	Journal: Journal,
+	Daily: Daily,
 }
 
 type Session = {
@@ -97,6 +100,7 @@ local function readProfile(raw: any): Profile
 	local owned: { [string]: boolean } = {}
 	local equipped: { [Cosmetics.Category]: string } = {}
 	local journal = if type(data.Journal) == "table" then data.Journal else {}
+	local daily = if type(data.Daily) == "table" then data.Daily else {}
 	for _, category: Cosmetics.Category in Cosmetics.Categories do
 		for _, item in Cosmetics.list(category) do
 			if item.Id == Cosmetics.Default[category] or (type(data.OwnedCosmetics) == "table" and data.OwnedCosmetics[item.Id] == true) then
@@ -143,6 +147,11 @@ local function readProfile(raw: any): Profile
 			Events = readDiscoveries(journal.Events, JournalEntries.Events),
 			Endings = endings,
 		},
+		Daily = {
+			Day = math.max(-1, asInteger(daily.Day) or -1),
+			Step = math.clamp(asInteger(daily.Step) or 0, 0, #DailyRewards.Amounts),
+			Amount = math.max(0, asInteger(daily.Amount) or 0),
+		},
 	}
 end
 
@@ -161,7 +170,20 @@ local function copyProfile(profile: Profile): Profile
 			Events = table.clone(profile.Journal.Events),
 			Endings = table.clone(profile.Journal.Endings),
 		},
+		Daily = table.clone(profile.Daily),
 	}
+end
+
+local function grantDaily(profile: Profile): boolean
+	local daily = profile.Daily
+	local today = DailyRewards.dayAt(os.time())
+	local nextStep = DailyRewards.nextStep(daily.Day, daily.Step, today)
+	if not nextStep then return false end
+	local balance = asInteger(profile.Tenge + DailyRewards.Amounts[nextStep])
+	if not balance then return false end
+	daily.Day, daily.Step, daily.Amount = today, nextStep, balance - profile.Tenge
+	profile.Tenge = balance
+	return true
 end
 
 local function leaseExpiry(info: DataStoreKeyInfo?, sessionId: string): number?
@@ -283,6 +305,7 @@ local function loadSession(session: Session)
 		session.tutorialOffered = session.tutorialOffered or (raw ~= nil and raw.TutorialOffered == true)
 		session.expiresAt = expiresAt or math.huge
 		if not session.closing and session.player.Parent == Players then
+			grantDaily(profile)
 			session.player:SetAttribute("ShowTutorial", not session.tutorialOffered)
 			session.player:SetAttribute("UnlockedNight", profile.UnlockedNight)
 			for _, category: Cosmetics.Category in Cosmetics.Categories do
@@ -356,6 +379,7 @@ local function saveSession(session: Session, final: boolean)
 		record.Equipped = snapshot.Equipped
 		record.Settings = snapshot.Settings
 		record.Journal = snapshot.Journal
+		record.Daily = snapshot.Daily
 		record.TutorialOffered = tutorialOffered
 		metadata.SessionId = if final then nil else session.id
 		metadata.SessionExpiresAt = if final then nil else os.time() + LEASE_DURATION
@@ -545,6 +569,9 @@ function DataService:Init(services: { [string]: any })
 	rounds = services.RoundService
 	analytics = services.AnalyticsService
 	Remotes.Function("GetProfile").OnServerInvoke = function(player)
+		local session = sessions[player]
+		local profile = if session and not session.closing and session.expiresAt > os.time() and not shuttingDown then session.profile else nil
+		if profile and grantDaily(profile) then publishTenge(player, profile.Tenge) end
 		return self:GetProfile(player)
 	end
 	local available, remote = pcall(Remotes.Function, "CosmeticAction")
