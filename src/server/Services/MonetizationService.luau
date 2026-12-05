@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local Cosmetics = require(Shared:WaitForChild("Cosmetics"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local MonetizationService = {}
@@ -31,6 +32,7 @@ type GhostService = {
 	GetRevivesLeft: ((any) -> number)?,
 }
 local ghosts: GhostService? = nil
+local analytics: { Purchase: (any, Player, "developer_product" | "game_pass", string) -> () }? = nil
 
 local function updateLedger(store: GlobalDataStore?, userId: number, transform: (Ledger) -> Ledger?): Ledger?
 	if not store then
@@ -134,6 +136,9 @@ local function getReceiptDecision(receipt: Receipt): Enum.ProductPurchaseDecisio
 	local status = if ledger then ledger[receiptId] else nil
 	if status ~= true and type(status) ~= "string" then
 		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	if added and analytics then
+		analytics:Purchase(player, "developer_product", if isRevive then "Revive" else "Amulet")
 	end
 	if isRevive and status == true then
 		task.spawn(function()
@@ -269,6 +274,7 @@ end
 
 function MonetizationService:Init(services: { [string]: any })
 	ghosts = services.GhostService
+	analytics = services.AnalyticsService
 	MarketplaceService.ProcessReceipt = getReceiptDecision
 	-- Бесплатное возвращение выполняет GhostService. Здесь тратим сохранённый заряд,
 	-- только когда V04 сообщает, что бесплатных больше нет.
@@ -284,9 +290,22 @@ function MonetizationService:Init(services: { [string]: any })
 end
 
 function MonetizationService:Start()
+	local passSkus: { [number]: string } = {}
+	if Config.GAMEPASS_VIP > 0 then passSkus[Config.GAMEPASS_VIP] = "VIP" end
+	if Config.GAMEPASS_RADIO > 0 then passSkus[Config.GAMEPASS_RADIO] = "Radio" end
+	for _, category: Cosmetics.Category in Cosmetics.Categories do
+		for _, item in Cosmetics.list(category) do
+			local id = item.GamepassId
+			if id and id > 0 then passSkus[id] = item.Id end
+		end
+	end
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, id, purchased)
 		if purchased and player:IsA("Player") then
 			markPassOwned(player, id)
+			local sku = passSkus[id]
+			if analytics and sku then
+				analytics:Purchase(player, "game_pass", sku)
+			end
 		end
 	end)
 	Players.PlayerAdded:Connect(loadPasses)
