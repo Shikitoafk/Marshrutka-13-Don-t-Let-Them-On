@@ -11,6 +11,8 @@ local Nights = require(Shared:WaitForChild("Nights"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Strings = require(Shared:WaitForChild("Strings"))
 
+local HowToPlay = require(script.Parent.Parent.HowToPlay)
+
 local LobbyController = {}
 
 local PANEL_COLOR = Color3.fromRGB(21, 28, 39)
@@ -19,7 +21,6 @@ local TEXT_COLOR = Color3.fromRGB(250, 244, 231)
 local MUTED_COLOR = Color3.fromRGB(193, 207, 225)
 local AMBER_COLOR = Color3.fromRGB(246, 198, 110)
 local READY_COLOR = Color3.fromRGB(147, 223, 177)
-local TUTORIAL_CARDS = { "tutorial.roles", "tutorial.tools", "tutorial.eject" }
 
 type ReadyByUserId = { [string]: boolean }
 type LobbyData = {
@@ -93,66 +94,6 @@ local function makeButton(panel: Frame, name: string, x: number, width: number):
 	buttonSize.Parent = button
 	button.Parent = panel
 	return button
-end
-
-local function makeTutorial(screen: ScreenGui, lobby: Frame): (() -> (), () -> ())
-	local panel = makePanel(screen)
-	panel.Name = "Tutorial"
-	panel.Visible = false
-
-	local progress = Instance.new("TextLabel")
-	progress.Name = "CardProgress"
-	progress.Position = UDim2.fromScale(0.06, 0.08)
-	progress.Size = UDim2.fromScale(0.88, 0.12)
-	styleText(progress, 19)
-	progress.TextColor3 = AMBER_COLOR
-	progress.Parent = panel
-
-	local body = Instance.new("TextLabel")
-	body.Name = "CardText"
-	body.Position = UDim2.fromScale(0.09, 0.23)
-	body.Size = UDim2.fromScale(0.82, 0.44)
-	styleText(body, 34)
-	body.Font = Enum.Font.GothamBold
-	body.TextTruncate = Enum.TextTruncate.None
-	body.TextWrapped = true
-	body.Parent = panel
-
-	local close = makeButton(panel, "CloseTutorial", 0.06, 0.42)
-	close.Text = Strings.get("ui.close")
-	local nextButton = makeButton(panel, "NextCard", 0.52, 0.42)
-	nextButton.BackgroundColor3 = AMBER_COLOR
-	nextButton.TextColor3 = PANEL_COLOR
-
-	local card = 1
-	local function renderCard()
-		progress.Text = `{card}/{#TUTORIAL_CARDS}`
-		body.Text = Strings.get(TUTORIAL_CARDS[card])
-		nextButton.Text = Strings.get(if card == #TUTORIAL_CARDS then "tutorial.done" else "tutorial.next")
-	end
-
-	local function openTutorial()
-		card = 1
-		renderCard()
-		lobby.Visible = false
-		panel.Visible = true
-	end
-
-	local function closeTutorial()
-		panel.Visible = false
-		lobby.Visible = true
-	end
-
-	close.Activated:Connect(closeTutorial)
-	nextButton.Activated:Connect(function()
-		if card == #TUTORIAL_CARDS then
-			closeTutorial()
-		else
-			card += 1
-			renderCard()
-		end
-	end)
-	return openTutorial, closeTutorial
 end
 
 local function makeRow(parent: ScrollingFrame, player: Player, order: number, ready: boolean): Frame
@@ -242,8 +183,8 @@ function LobbyController:Start()
 	listLayout.Parent = list
 
 	local readyButton = makeButton(panel, "ReadyButton", 0.06, 0.49)
-	local howToPlay = makeButton(panel, "HowToPlay", 0.59, 0.35)
-	howToPlay.Text = Strings.get("tutorial.open")
+	local howToPlay = makeButton(panel, "HowToPlay", 0.77, 0.17)
+	howToPlay.Text = "?"
 	local choose = makeButton(panel, "ChooseNight", 0.48, 0.46)
 	choose.Position = UDim2.fromScale(0.48, 0.2)
 	choose.Size = UDim2.fromScale(0.46, 0.17)
@@ -281,7 +222,7 @@ function LobbyController:Start()
 		nightButtons[index] = button
 	end
 
-	local openTutorial, closeTutorial = makeTutorial(screen, panel)
+	local openTutorial, closeTutorial = HowToPlay.mount(screen, panel)
 	local previewTutorial = studio and Workspace:GetAttribute("StudioTutorialPreview") == true
 	local tutorialOpened = false
 
