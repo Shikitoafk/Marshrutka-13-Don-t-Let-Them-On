@@ -1,13 +1,11 @@
 --!strict
 
-local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local MODEL_NAME = "Marshrutka13"
 local MESH_LIMIT = 24
 
-local assets = ServerStorage:FindFirstChild("GXAssets")
-local template = if assets then assets:FindFirstChild(MODEL_NAME) else nil
+local template = script.Parent:FindFirstChild(MODEL_NAME)
 if not (template and template:IsA("Model")) then return end
 
 local map = Workspace:WaitForChild("Map", 30)
@@ -41,7 +39,6 @@ art:PivotTo(root.CFrame)
 for _, mesh in meshes do
 	mesh.CanCollide, mesh.CanTouch, mesh.CanQuery = false, false, false
 	mesh.Massless, mesh.Anchored = true, false
-	mesh.RenderFidelity = Enum.RenderFidelity.Automatic
 	local weld = Instance.new("WeldConstraint")
 	weld.Part0, weld.Part1 = root, mesh
 	weld.Parent = mesh
