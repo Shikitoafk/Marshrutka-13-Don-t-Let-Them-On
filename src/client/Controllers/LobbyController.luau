@@ -234,24 +234,11 @@ function LobbyController:Start()
 	metaButton.Activated:Connect(function() openPages(nil) end)
 	updatesButton.Activated:Connect(function() openPages("Updates") end)
 	local openTutorial, closeTutorial = HowToPlay.mount(screen, panel)
-	local previewTutorial = studio and Workspace:GetAttribute("StudioTutorialPreview") == true
-	local tutorialOpened = false
-
-	local function openOnce()
-		tutorialOpened = true
+	howToPlay.Activated:Connect(function()
 		nightPanel.Visible = false
 		closePages()
 		openTutorial()
-	end
-
-	local function maybeOpenTutorial()
-		if screen.Enabled and not nightPanel.Visible and not tutorialOpened and (previewTutorial or localPlayer:GetAttribute("ShowTutorial") == true) then
-			openOnce()
-		end
-	end
-
-	howToPlay.Activated:Connect(openOnce)
-	localPlayer:GetAttributeChangedSignal("ShowTutorial"):Connect(maybeOpenTutorial)
+	end)
 
 	local state = "Lobby"
 	local readyByUserId: ReadyByUserId = {}
@@ -311,7 +298,6 @@ function LobbyController:Start()
 	closeNights.Activated:Connect(function()
 		nightPanel.Visible = false
 		panel.Visible = true
-		maybeOpenTutorial()
 	end)
 	for index, button in nightButtons do
 		button.Activated:Connect(function()
@@ -392,7 +378,6 @@ function LobbyController:Start()
 			updateCountdown()
 			renderNights()
 			if previousState ~= state or data == nil then refreshProgress() end
-			maybeOpenTutorial()
 		else
 			nightPanel.Visible = false
 			closePages()

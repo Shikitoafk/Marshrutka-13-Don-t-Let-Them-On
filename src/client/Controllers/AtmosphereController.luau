@@ -64,7 +64,10 @@ local function getBus(): Model?
 	return if bus and bus:IsA("Model") then bus else nil
 end
 
-function AtmosphereController:Init(_controllers: { [string]: any }) end
+local dispatcher: any = nil
+function AtmosphereController:Init(controllers: { [string]: any })
+	dispatcher = controllers.DispatcherController
+end
 
 function AtmosphereController:PlayStopChime()
 	replay(stopChime)
@@ -245,6 +248,7 @@ function AtmosphereController:Start()
 	end
 
 	blackoutFor = function(duration: number)
+		if dispatcher then dispatcher:Blackout(duration) end
 		if not isRunning() then return end
 		local deadline = os.clock() + duration
 		if deadline <= blackoutEndsAt then return end

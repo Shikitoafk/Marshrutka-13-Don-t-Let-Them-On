@@ -46,6 +46,7 @@ export type Profile = {
 	Daily: Daily,
 	Quests: QuestBook,
 	FavoriteRewarded: boolean,
+	DispatcherSeen: boolean,
 }
 
 type Session = {
@@ -53,7 +54,6 @@ type Session = {
 	key: string,
 	id: string,
 	profile: Profile?,
-	tutorialOffered: boolean,
 	lastFullRoute: number,
 	expiresAt: number,
 	loading: boolean,
@@ -75,6 +75,7 @@ local departed: { [Player]: boolean } = {}
 setmetatable(departed, { __mode = "k" })
 local shuttingDown = false
 local monetization: { HasVIP: (any, Player) -> boolean }? = nil
+local nightService: { GetNight: (any) -> number }? = nil
 local rounds: { GetRiders: (any) -> { Player } }? = nil
 local analytics: { Purchase: (any, Player, "tenge", string) -> () }? = nil
 local cosmeticLastCall: { [Player]: number } = {}
@@ -176,6 +177,7 @@ local function readProfile(raw: any): Profile
 			Week = readQuestPeriod(quests.Week, periods.Week, Quests.Goals.Week),
 		},
 		FavoriteRewarded = data.FavoriteRewarded == true,
+		DispatcherSeen = data.DispatcherSeen == true,
 	}
 end
 
@@ -200,6 +202,7 @@ local function copyProfile(profile: Profile): Profile
 			Week = { Period = profile.Quests.Week.Period, Counts = table.clone(profile.Quests.Week.Counts) },
 		},
 		FavoriteRewarded = profile.FavoriteRewarded,
+		DispatcherSeen = profile.DispatcherSeen,
 	}
 end
 
@@ -341,16 +344,14 @@ local function loadSession(session: Session)
 	if (raw and expiresAt) or memoryOnly then
 		local profile = readProfile(raw)
 		session.profile = profile
-		session.tutorialOffered = session.tutorialOffered or (raw ~= nil and raw.TutorialOffered == true)
 		session.expiresAt = expiresAt or math.huge
 		if not session.closing and session.player.Parent == Players then
 			grantDaily(profile)
-			session.player:SetAttribute("ShowTutorial", not session.tutorialOffered)
+			session.player:SetAttribute("ShowDispatcher", not profile.DispatcherSeen)
 			session.player:SetAttribute("UnlockedNight", profile.UnlockedNight)
 			for _, category: Cosmetics.Category in Cosmetics.Categories do
 				session.player:SetAttribute("Equipped" .. category, profile.Equipped[category])
 			end
-			session.tutorialOffered = true
 			publishTenge(session.player, profile.Tenge)
 			if session.recovering then
 				notify:FireClient(session.player, "notify.balance_restored", "Good")
@@ -377,7 +378,6 @@ local function openSession(player: Player): Session?
 		key = tostring(player.UserId),
 		id = HttpService:GenerateGUID(false),
 		profile = nil,
-		tutorialOffered = false,
 		lastFullRoute = 0,
 		expiresAt = 0,
 		loading = true,
@@ -398,7 +398,6 @@ local function saveSession(session: Session, final: boolean)
 	end
 	session.saving = true
 	local snapshot = copyProfile(profile)
-	local tutorialOffered = session.tutorialOffered
 	local written, info, ok = updateWithRetry(session.key, function(current, currentInfo)
 		local metadata = keyMetadata(currentInfo)
 		if metadata.SessionId ~= session.id or type(current) ~= "table" then
@@ -422,7 +421,7 @@ local function saveSession(session: Session, final: boolean)
 		record.Daily = snapshot.Daily
 		record.Quests = snapshot.Quests
 		record.FavoriteRewarded = snapshot.FavoriteRewarded
-		record.TutorialOffered = tutorialOffered
+		record.DispatcherSeen = snapshot.DispatcherSeen
 		metadata.SessionId = if final then nil else session.id
 		metadata.SessionExpiresAt = if final then nil else os.time() + LEASE_DURATION
 		return record, keyUsers(currentInfo, session.player.UserId), metadata
@@ -662,6 +661,7 @@ end
 function DataService:Init(services: { [string]: any })
 	monetization = services.MonetizationService
 	rounds = services.RoundService
+	nightService = services.NightService
 	analytics = services.AnalyticsService
 	local allowFavorite = RateLimit.new(1)
 	Remotes.Function("FavoriteReward").OnServerInvoke = function(player: Player, ...: unknown): (boolean, string)
@@ -693,6 +693,15 @@ function DataService:Init(services: { [string]: any })
 		local nextUpdate: { [Player]: number } = {}
 		setmetatable(nextUpdate, { __mode = "k" })
 		settingsRemote.OnServerInvoke = function(player: Player, raw: unknown): boolean
+			if type(raw) == "table" and raw.DispatcherSeen == true then
+				local round, nights, session = rounds, nightService, sessions[player]
+				if not (round and nights and session and session.profile) or session.closing or shuttingDown
+					or session.expiresAt <= os.time() or nights:GetNight() ~= 1 or not table.find(round:GetRiders(), player)
+				then return false end
+				session.profile.DispatcherSeen = true
+				player:SetAttribute("ShowDispatcher", false)
+				return true
+			end
 			local normalized = PlayerSettings.normalize(raw)
 			local now = os.clock()
 			if not normalized or now < (nextUpdate[player] or 0) then return false end

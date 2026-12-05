@@ -163,7 +163,10 @@ local function getPromptPart(model: Model): BasePart?
 	return nil
 end
 
-function ConductorController:Init(_controllers: { [string]: any }) end
+local dispatcher: any = nil
+function ConductorController:Init(controllers: { [string]: any })
+	dispatcher = controllers.DispatcherController
+end
 
 function ConductorController:Start()
 	local player = Players.LocalPlayer
@@ -337,6 +340,7 @@ function ConductorController:Start()
 	local function setLight(enabled: boolean)
 		lightOn = enabled and battery > 0
 		flashlight.setEnabled(lightOn)
+		if lightOn and dispatcher then dispatcher:Action("light") end
 		table.clear(seenByFlashlight)
 		lightButton.BackgroundColor3 = if lightOn then AMBER else BUTTON
 		local color = if lightOn then PANEL else TEXT
@@ -350,6 +354,7 @@ function ConductorController:Start()
 		mirrorShade.Visible = open
 		if open then
 			missingCabin.Visible = not mirror.update(currentBus())
+			if not missingCabin.Visible and dispatcher then dispatcher:Action("mirror") end
 		else
 			mirror.clear()
 		end
@@ -392,6 +397,7 @@ function ConductorController:Start()
 		dialogBody.Size = UDim2.fromScale(if coin.Visible then 0.53 else 0.88, 0.33)
 		dialogClose.Text = Strings.get("ui.close")
 		dialogClose.Size = UDim2.fromScale(0.89, 0.23)
+		if dispatcher then dispatcher:Action("ticket") end
 		confirm.Visible = false
 		dialog.Visible = true
 		updatePromptVisibility()
@@ -650,6 +656,7 @@ function ConductorController:Start()
 		local target = dialogTarget
 		closeDialog()
 		if target and canReach(target) then
+			if dispatcher then dispatcher:Action("eject", target.id) end
 			requestEject(target.id)
 		end
 	end)
