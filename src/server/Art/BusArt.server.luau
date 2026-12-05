@@ -50,7 +50,7 @@ for _, mesh in meshes do
 end
 art.WorldPivot = mount
 local hidden = BusFinish.prepare(bus, root, body, art)
-BusExterior.prepare(root, art)
+BusExterior.prepare(bus, root, art)
 art.Parent = bus
 for _, part in hidden do
 	part.Transparency, part.CastShadow = 1, false

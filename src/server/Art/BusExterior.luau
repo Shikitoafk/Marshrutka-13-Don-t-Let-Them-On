@@ -1,16 +1,24 @@
 --!strict
 
 local BusExterior = {}
+local BusCabin = require(script.Parent.BusCabin)
 
-local EXTERIOR_FINISHES = { RoofFinish = true, BackWallFinish = true, FrontPanelFinish = true, WindshieldFinish = true, WheelFinish = true }
-local PREVIOUS_SHELL = { Body_Ochre = true, Paper = true, Tail_Lamp = true }
+local REPLACED_FINISHES: { [string]: boolean } = {
+	RoofFinish = true, BackWallFinish = true, FrontPanelFinish = true, WindshieldFinish = true,
+	WheelFinish = true, WallFinish = true, SideLining = true, WindowFinish = true, FloorFinish = true,
+	CabinDiffuser = true, SeatSkirt = true, DriverCushion = true, DriverBackrest = true,
+}
+local PREVIOUS_SHELL: { [string]: boolean } = {
+	Aluminium = true, Body_Ochre = true, Paper = true, Tail_Lamp = true, Curtain = true,
+	Grab_Rail = true, Ivory = true, Rubber = true, Seat_Insert = true, Vinyl = true,
+}
 local HEADLAMP_COLOR = Color3.fromRGB(255, 224, 178)
 
 local function addRoutePlate(root: BasePart, exterior: Model)
 	local plate = Instance.new("Part")
 	plate.Name = "RoutePlate13"
 	plate.Size = Vector3.new(2.25, 1.07, 0.07)
-	plate.CFrame = root.CFrame * CFrame.new(2.25, 8.52, -16.08) * CFrame.Angles(math.rad(27), 0, 0)
+	plate.CFrame = root.CFrame * CFrame.new(2.12, 8.47, -15.19) * CFrame.Angles(math.rad(22), 0, 0)
 	plate.Color = Color3.fromRGB(45, 49, 44)
 	plate.Material = Enum.Material.SmoothPlastic
 	plate.CastShadow, plate.Massless = false, true
@@ -39,14 +47,14 @@ local function addRoutePlate(root: BasePart, exterior: Model)
 	label.Parent = face
 end
 
-function BusExterior.prepare(root: BasePart, art: Model)
-	local template = script.Parent:FindFirstChild("GazelleExterior")
+function BusExterior.prepare(bus: Model, root: BasePart, art: Model)
+	local template = script.Parent:FindFirstChild("GazelleV2")
 	if not (template and template:IsA("Model")) then return end
 	local exterior = template:Clone()
 	local meshes = exterior:GetChildren()
-	if #meshes ~= 9 then
+	if #meshes ~= 18 then
 		exterior:Destroy()
-		warn("[BusArt] Ожидалось девять мешей кузова")
+		warn("[BusArt] Ожидалось 18 мешей кузова и салона")
 		return
 	end
 	for _, mesh in meshes do
@@ -55,6 +63,8 @@ function BusExterior.prepare(root: BasePart, art: Model)
 			return
 		end
 		mesh.CFrame = root.CFrame * mesh.CFrame
+		if mesh.Name == "GX_Lining" then mesh.Color = Color3.fromRGB(151, 148, 141) end
+		if mesh.Name == "GX_Headliner" then mesh.Color = Color3.fromRGB(118, 121, 116) end
 		mesh.CanCollide, mesh.CanTouch, mesh.CanQuery = false, false, false
 		mesh.Massless, mesh.Anchored = true, false
 		local weld = Instance.new("WeldConstraint")
@@ -64,7 +74,7 @@ function BusExterior.prepare(root: BasePart, art: Model)
 	for _, side in { -1, 1 } do
 		local attachment = Instance.new("Attachment")
 		attachment.Name = if side < 0 then "HeadlampLeft" else "HeadlampRight"
-		attachment.CFrame = CFrame.new(side * 3.71, 4.03, -20.34) * CFrame.Angles(math.rad(-7), 0, 0)
+		attachment.CFrame = CFrame.new(side * 3.584, 4.03, -18.60) * CFrame.Angles(math.rad(-10), 0, 0)
 		local light = Instance.new("SpotLight")
 		light.Face = Enum.NormalId.Front
 		light.Angle = 52
@@ -76,12 +86,13 @@ function BusExterior.prepare(root: BasePart, art: Model)
 		attachment.Parent = root
 	end
 	addRoutePlate(root, exterior)
+	BusCabin.prepare(bus, root, exterior)
 	exterior.Parent = art
 
 	local finish = art:FindFirstChild("BodyAndCabinFinish")
 	if finish then
 		for _, part in finish:GetChildren() do
-			if part:IsA("BasePart") and EXTERIOR_FINISHES[part.Name] then
+			if part:IsA("BasePart") and REPLACED_FINISHES[part.Name] then
 				part.Transparency, part.CastShadow = 1, false
 			end
 		end
