@@ -17,6 +17,7 @@ local Nights = require(Shared:WaitForChild("Nights"))
 local PlayerSettings = require(Shared:WaitForChild("PlayerSettings"))
 local Quests = require(Shared:WaitForChild("Quests"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local RateLimit = require(script.Parent.Parent.RateLimit)
 
 local AUTOSAVE_INTERVAL = 2 * 60
 local LOAD_RETRY_INTERVAL = 30
@@ -44,6 +45,7 @@ export type Profile = {
 	Journal: Journal,
 	Daily: Daily,
 	Quests: QuestBook,
+	FavoriteRewarded: boolean,
 }
 
 type Session = {
@@ -173,6 +175,7 @@ local function readProfile(raw: any): Profile
 			Day = readQuestPeriod(quests.Day, periods.Day, Quests.Goals.Day),
 			Week = readQuestPeriod(quests.Week, periods.Week, Quests.Goals.Week),
 		},
+		FavoriteRewarded = data.FavoriteRewarded == true,
 	}
 end
 
@@ -196,6 +199,7 @@ local function copyProfile(profile: Profile): Profile
 			Day = { Period = profile.Quests.Day.Period, Counts = table.clone(profile.Quests.Day.Counts) },
 			Week = { Period = profile.Quests.Week.Period, Counts = table.clone(profile.Quests.Week.Counts) },
 		},
+		FavoriteRewarded = profile.FavoriteRewarded,
 	}
 end
 
@@ -417,6 +421,7 @@ local function saveSession(session: Session, final: boolean)
 		record.Journal = snapshot.Journal
 		record.Daily = snapshot.Daily
 		record.Quests = snapshot.Quests
+		record.FavoriteRewarded = snapshot.FavoriteRewarded
 		record.TutorialOffered = tutorialOffered
 		metadata.SessionId = if final then nil else session.id
 		metadata.SessionExpiresAt = if final then nil else os.time() + LEASE_DURATION
@@ -638,10 +643,32 @@ local function cosmeticAction(player: Player, action: unknown, category: unknown
 	return true, if action == "Equip" then "cosmetics.equipped" else "shop.owned"
 end
 
+local function favoriteReward(player: Player): (boolean, string)
+	local session = sessions[player]
+	local profile = if session then session.profile else nil
+	if not (session and profile) or session.closing or session.expiresAt <= os.time() or shuttingDown then
+		return false, "favorite.unavailable"
+	end
+	if profile.FavoriteRewarded then return true, "favorite.received" end
+	local round = rounds
+	if round and table.find(round:GetRiders(), player) then return false, "favorite.unavailable" end
+	local balance = asInteger(profile.Tenge + Config.FINISH_BONUS)
+	if not balance then return false, "favorite.unavailable" end
+	profile.Tenge, profile.FavoriteRewarded = balance, true
+	publishTenge(player, balance)
+	return true, "favorite.received"
+end
+
 function DataService:Init(services: { [string]: any })
 	monetization = services.MonetizationService
 	rounds = services.RoundService
 	analytics = services.AnalyticsService
+	local allowFavorite = RateLimit.new(1)
+	Remotes.Function("FavoriteReward").OnServerInvoke = function(player: Player, ...: unknown): (boolean, string)
+		if not allowFavorite(player) then return false, "favorite.wait" end
+		if select("#", ...) ~= 0 then return false, "favorite.unavailable" end
+		return favoriteReward(player)
+	end
 	Remotes.Function("GetProfile").OnServerInvoke = function(player)
 		local session = sessions[player]
 		local profile = if session and not session.closing and session.expiresAt > os.time() and not shuttingDown then session.profile else nil
