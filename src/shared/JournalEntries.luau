@@ -8,6 +8,7 @@ for _, entry in AnomalyTypes do
 end
 
 return table.freeze({
+	DiscoveryReward = 25,
 	Anomalies = table.freeze(anomalies),
 	Events = table.freeze({ "WindowKnock", "RoofBang", "FigureOnRoad", "PhoneRing", "Stare", "BackSeatFigure", "Jumpscare", "Breakdown", "FakeStop" }),
 	Endings = table.freeze({ "Good", "Bad" }),

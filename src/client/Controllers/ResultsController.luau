@@ -10,6 +10,8 @@ local Config = require(Shared:WaitForChild("Config"))
 local Nights = require(Shared:WaitForChild("Nights"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Strings = require(Shared:WaitForChild("Strings"))
+local Quests = require(Shared:WaitForChild("Quests"))
+local ArtUI = require(Shared:WaitForChild("ArtConfig")).UI
 
 local ResultsController = {}
 
@@ -86,7 +88,7 @@ end
 local function metric(parent: Frame, name: string, caption: string, x: number, y: number): TextLabel
 	local tile = Instance.new("Frame")
 	tile.Position = UDim2.fromScale(x, y)
-	tile.Size = UDim2.fromScale(0.43, 0.20)
+	tile.Size = UDim2.fromScale(0.43, 0.15)
 	tile.BackgroundColor3 = TILE
 	tile.BorderSizePixel = 0
 	roundCorners(tile)
@@ -140,13 +142,22 @@ function ResultsController:Start()
 	local title = label(panel, "Outcome", UDim2.fromScale(0.06, 0.07), UDim2.fromScale(0.88, 0.15), 33)
 	local rating = label(panel, "NightStars", UDim2.fromScale(0.06, 0.16), UDim2.fromScale(0.88, 0.11), 24)
 	rating.TextColor3 = AMBER
-	local earnings = metric(panel, "TripEarnings", Strings.get("results.earnings"), 0.06, 0.28)
-	local caught = metric(panel, "Caught", Strings.get("results.caught"), 0.51, 0.28)
-	local mistakes = metric(panel, "Mistakes", Strings.get("results.mistakes"), 0.06, 0.49)
-	local stops = metric(panel, "StopsReached", Strings.get("results.stops"), 0.51, 0.49)
-	local unlock = label(panel, "NightUnlocked", UDim2.fromScale(0.06, 0.69), UDim2.fromScale(0.88, 0.08), 18)
+	local earnings = metric(panel, "TripEarnings", Strings.get("results.earnings"), 0.06, 0.25)
+	local caught = metric(panel, "Caught", Strings.get("results.caught"), 0.51, 0.25)
+	local mistakes = metric(panel, "Mistakes", Strings.get("results.mistakes"), 0.06, 0.41)
+	local stops = metric(panel, "StopsReached", Strings.get("results.stops"), 0.51, 0.41)
+	local unlock = label(panel, "NightUnlocked", UDim2.fromScale(0.06, 0.565), UDim2.fromScale(0.88, 0.052), 18)
 	unlock.TextColor3 = AMBER
-	local depot = button(panel, "ReturnToDepot", Strings.get("results.depot"), UDim2.fromScale(0.06, 0.97), UDim2.fromScale(0.88, 0.18))
+	local quests = label(panel, "QuestProgress", UDim2.fromScale(0.06, 0.62), UDim2.fromScale(0.88, 0.11), 16)
+	local badges = label(panel, "NewBadges", UDim2.fromScale(0.06, 0.73), UDim2.fromScale(0.88, 0.1), 16)
+	for _, line in { quests, badges } do
+		line.TextWrapped = true
+		line.TextTruncate = Enum.TextTruncate.None
+		line.TextColor3 = ArtUI.MutedText
+		local limit = line:FindFirstChildOfClass("UITextSizeConstraint")
+		if limit then limit.MinTextSize = 11 end
+	end
+	local depot = button(panel, "ReturnToDepot", Strings.get("results.depot"), UDim2.fromScale(0.06, 0.99), UDim2.fromScale(0.88, 0.15))
 	depot.AnchorPoint = Vector2.new(0, 1)
 	constrain(depot, Vector2.new(0, 48), Vector2.new(math.huge, math.huge))
 
@@ -163,6 +174,34 @@ function ResultsController:Start()
 	local message = label(toast, "Message", UDim2.fromScale(0.05, 0.06), UDim2.fromScale(0.9, 0.88), 20)
 	message.TextTruncate = Enum.TextTruncate.None
 	message.TextWrapped = true
+	local center = label(toastGui, "CenterFeedback", UDim2.fromScale(0.5, 0.48), UDim2.fromScale(0.84, 0.18), 44)
+	center.AnchorPoint = Vector2.new(0.5, 0.5)
+	center.Font = ArtUI.HeadingFont
+	center.TextStrokeTransparency = 0.24
+	center.TextWrapped = true
+	center.TextTruncate = Enum.TextTruncate.None
+	center.Visible = false
+	local centerKeys: { [string]: string } = {
+		["notify.anomaly_ejected"] = "feedback.ejected",
+		["notify.journal_discovered"] = "feedback.discovery",
+		["notify.stop_skipped"] = "feedback.skipped",
+	}
+	local pending: { { Text: string, Color: Color3 } } = {}
+	local playing = false
+	local function playFeedback(text: string, color: Color3)
+		if #pending >= 4 then table.remove(pending, 1) end
+		table.insert(pending, { Text = text, Color = color })
+		if playing then return end
+		playing = true
+		task.spawn(function()
+			while #pending > 0 do
+				local entry = table.remove(pending, 1)
+				center.Text, center.TextColor3, center.Visible = entry.Text, entry.Color, true
+				task.wait(TOAST_DURATION)
+			end
+			center.Visible, playing = false, false
+		end)
+	end
 
 	local toastNumber = 0
 	local roundState: string? = nil
@@ -170,6 +209,37 @@ function ResultsController:Start()
 	local unlockedBefore: number? = nil
 	local eligibleUnlock: number? = nil
 	local ratingVersion = 0
+	local questRequest = 0
+	local earnedBadges: { [string]: boolean } = {}
+	local badgeIds: { [string]: number } = Config.BADGES
+	local function renderBadges()
+		local names = {}
+		for key in earnedBadges do
+			local name = if string.match(key, "^Night[1-5]$") then Strings.get("results.badge.night", { number = string.sub(key, 6) }) else Strings.get(`results.badge.{key}`)
+			table.insert(names, name)
+		end
+		table.sort(names)
+		badges.Text = if #names > 0 then Strings.get("results.badges", { names = table.concat(names, ", ") }) else Strings.get("results.no_badges")
+	end
+	local function refreshQuests()
+		if not results.Enabled then return end
+		questRequest += 1
+		local request = questRequest
+		task.spawn(function()
+			local ok, profile = pcall(function() return Remotes.Function("GetProfile"):InvokeServer() end)
+			if request ~= questRequest or not results.Enabled then return end
+			if not ok or type(profile) ~= "table" or type(profile.Quests) ~= "table" then return end
+			local lines = {}
+			for _, period in Quests.Periods do
+				local counts = profile.Quests[period].Counts
+				local values: { [string]: string } = {}
+				for _, goal in Quests.Goals[period] do values[goal.Metric] = `{counts[goal.Metric] or 0}/{goal.Target}` end
+				table.insert(lines, Strings.get(`results.quests.{period}`, values))
+			end
+			quests.Text = table.concat(lines, "\n")
+		end)
+	end
+	localPlayer:GetAttributeChangedSignal("QuestProgressRevision"):Connect(refreshQuests)
 
 	local function showUnlock()
 		local before, nextNight = unlockedBefore, eligibleUnlock
@@ -182,6 +252,19 @@ function ResultsController:Start()
 
 	local function notify(key: string, kind: string, parameters: Strings.Parameters?)
 		if type(key) ~= "string" or key == "" then
+			return
+		end
+		if key == "notify.badge_earned" then
+			local badge = if parameters then parameters.badge else nil
+			if type(badge) == "string" and badgeIds[badge] ~= nil then
+				earnedBadges[badge] = true
+				renderBadges()
+			end
+			return
+		end
+		local feedbackKey = centerKeys[key]
+		if feedbackKey then
+			playFeedback(Strings.get(feedbackKey, parameters), if key == "notify.stop_skipped" then ArtUI.Danger else ArtUI.Primary)
 			return
 		end
 		toastNumber += 1
@@ -198,6 +281,7 @@ function ResultsController:Start()
 
 	local function applyRoundState(state: string)
 		if state == "Running" and roundState ~= "Running" then
+			table.clear(earnedBadges)
 			local value = localPlayer:GetAttribute("UnlockedNight")
 			unlockedBefore = if type(value) == "number" then value else nil
 			eligibleUnlock = nil
@@ -205,6 +289,7 @@ function ResultsController:Start()
 		if state ~= "Results" and state ~= roundState then
 			results.Enabled = false
 			ratingVersion += 1
+			questRequest += 1
 		end
 		roundState = state
 	end
@@ -235,6 +320,9 @@ function ResultsController:Start()
 			end)
 		end
 		results.Enabled = true
+		quests.Text = Strings.get("meta.loading")
+		renderBadges()
+		refreshQuests()
 	end
 
 	-- Переход в депо и телепорт выполняет RoundService.
