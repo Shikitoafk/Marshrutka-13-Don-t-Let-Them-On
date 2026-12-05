@@ -61,6 +61,7 @@ setmetatable(departed, { __mode = "k" })
 local shuttingDown = false
 local monetization: { HasVIP: (any, Player) -> boolean }? = nil
 local rounds: { GetRiders: (any) -> { Player } }? = nil
+local analytics: { Purchase: (any, Player, "tenge", string) -> () }? = nil
 local cosmeticLastCall: { [Player]: number } = {}
 local cosmeticBusy: { [Player]: boolean } = {}
 setmetatable(cosmeticLastCall, { __mode = "k" })
@@ -481,7 +482,12 @@ local function cosmeticAction(player: Player, action: unknown, category: unknown
 			profile.Tenge -= item.Price
 		end
 		profile.OwnedCosmetics[id] = true
-		if not pass then publishTenge(player, profile.Tenge) end
+		if not pass then
+			publishTenge(player, profile.Tenge)
+			if analytics and item.Price > 0 then
+				analytics:Purchase(player, "tenge", item.Id)
+			end
+		end
 	end
 	if action == "Equip" then
 		profile.Equipped[category] = id
@@ -493,6 +499,7 @@ end
 function DataService:Init(services: { [string]: any })
 	monetization = services.MonetizationService
 	rounds = services.RoundService
+	analytics = services.AnalyticsService
 	Remotes.Function("GetProfile").OnServerInvoke = function(player)
 		return self:GetProfile(player)
 	end
