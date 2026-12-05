@@ -51,6 +51,7 @@ local isFinished = function(): boolean
 	return false
 end
 local stopRun = function() end
+local openedMask = function(): number return 0 end
 local holdDoorsNow = function(_seconds: number) end
 local setStalledNow = function(_on: boolean) end
 local addFakeStopNow = function(_leg: number, _onOpened: () -> ()): CFrame? return nil end
@@ -90,6 +91,12 @@ end
 -- Доехали до конечной?
 function RouteService:IsFinished(): boolean
 	return isFinished()
+end
+
+-- M03: маска обслуженных остановок рейса — бит index-1, если в зоне открывали двери (B13); конечная тоже.
+-- До ResetRun (после неё флаги сброшены).
+function RouteService:GetOpenedMask(): number
+	return openedMask()
 end
 
 -- Стоит посреди перегона: рейс идёт, двери закрыты, скорость ~0, не в зоне остановки (правило ночи 5, V02).
@@ -507,6 +514,15 @@ function RouteService:Start()
 	end
 	stopRun = function()
 		finished = true
+	end
+	openedMask = function(): number
+		local mask = 0
+		for _, s in stops do
+			if s.opened then
+				mask = bit32.bor(mask, bit32.lshift(1, s.index - 1))
+			end
+		end
+		return mask
 	end
 	holdDoorsNow = function(seconds: number)
 		holdUntil = math.max(holdUntil, time() + seconds)

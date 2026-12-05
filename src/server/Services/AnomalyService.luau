@@ -38,6 +38,7 @@ local truth: { [string]: AnomalyType } = {} -- [PassengerId] = тип; толь�
 local tickets: { [string]: { [string]: string } } = {} -- [PassengerId] = {Route, Date}
 local boardedAt: { [string]: number } = {} -- [PassengerId аномалии] = остановка посадки: бьёт с отъезда от следующей
 local twinOf: { [string]: string } = {} -- [PassengerId двойника] = PassengerId оригинала
+local met: { [string]: boolean } = {} -- M02.2: типы аномалий, ехавшие в этом рейсе; в журнал — только после итогов
 local atStop = 0 -- на какой остановке стоим (для boardedAt)
 local dangerousBoarded = false -- V11: в этом рейсе уже садилась опасная аномалия (для FirstAnomalyByStop)
 local runActive = false -- проверять и высаживать можно только в рейсе (не на экране итогов)
@@ -343,6 +344,7 @@ local function boardPassenger(id: string, model: Model, forced: string?): boolea
 			return false
 		end
 		truth[id] = kind
+		met[kind.Id] = true
 		boardedAt[id] = atStop
 		if kind.CueAttribute then
 			model:SetAttribute(kind.CueAttribute, true)
@@ -378,6 +380,7 @@ local function boardPassenger(id: string, model: Model, forced: string?): boolea
 		return false
 	end
 	truth[id] = kind
+	met[kind.Id] = true
 	dangerousBoarded = dangerousBoarded or dangerous(kind)
 	boardedAt[id] = atStop
 	if kind.CueAttribute then
@@ -420,6 +423,7 @@ function AnomalyService:FinishRun(won: boolean)
 	local nights, ghosts = registry.NightService, registry.GhostService
 	local bonus = if won then Config.FINISH_BONUS else 0
 	local list = riders()
+	local seen = table.clone(met) -- до task.spawn: следующий рейс очистит met
 	local night = if nights then nights:GetNight() else 1 -- до FinishRun: после концовки Bad ночь сбросится на 1
 	local stars, ending = 0, nil
 	if nights then
@@ -446,6 +450,12 @@ function AnomalyService:FinishRun(won: boolean)
 					data:IncrementStat(player, "Wins")
 				end
 				data:IncrementStat(player, "Runs")
+				-- M02.2: рейс кончился — правда больше ничего не выдаёт, открываем встреченные карточки журнала
+				if data.RecordJournalEntry then
+					for id in seen do
+						data:RecordJournalEntry(player, "Anomalies", id)
+					end
+				end
 			end)
 		end
 	end
@@ -478,6 +488,7 @@ function AnomalyService:Start()
 		table.clear(tickets)
 		table.clear(boardedAt)
 		table.clear(twinOf)
+		table.clear(met)
 		atStop = 0
 		dangerousBoarded = false
 		health, hits, amuletTried = Config.BUS_MAX_HEALTH, 0, false
@@ -678,6 +689,10 @@ function AnomalyService:Start()
 			payRiders(-Config.SAFE_EJECT_PENALTY)
 			notifyRiders("notify.safe_ejected", "Bad", { penalty = Config.SAFE_EJECT_PENALTY })
 			AnomalyService:Flicker()
+			local analytics = registry.AnalyticsService
+			if analytics and kind.Id == "Grandma" then
+				analytics:GrandmaEjected(player) -- M01
+			end
 		elseif kind then
 			caught += 1
 			earnedPlus += Config.CATCH_REWARD
