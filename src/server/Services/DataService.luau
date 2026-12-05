@@ -493,19 +493,32 @@ function DataService:RecordJournalEntry(player: Player, category: JournalCategor
 	end
 	local profile = mutableProfile(player)
 	if not profile then return false end
+	if profile.Journal[category][id] then return true end
+	if category == "Anomalies" then
+		local amount = JournalEntries.DiscoveryReward
+		local balance = asInteger(profile.Tenge + amount)
+		if not balance then return false end
+		profile.Journal.Anomalies[id], profile.Tenge = true, balance
+		publishTenge(player, balance)
+		notify:FireClient(player, "notify.journal_discovered", "Good", { reward = amount })
+		return true
+	end
 	profile.Journal[category][id] = true
 	return true
 end
 
-local function awardBadge(player: Player, id: number)
+local function awardBadge(player: Player, key: string)
+	local badges: { [string]: number } = Config.BADGES
+	local id = badges[key] or 0
 	if id <= 0 or player.UserId <= 0 then return end
 	task.spawn(function()
-		local ok, err = pcall(function()
-			if not BadgeService:UserHasBadgeAsync(player.UserId, id) then
-				BadgeService:AwardBadgeAsync(player.UserId, id)
-			end
+		local ok, awarded = pcall(function()
+			return not BadgeService:UserHasBadgeAsync(player.UserId, id) and BadgeService:AwardBadgeAsync(player.UserId, id)
 		end)
-		if not ok then warn(`[DataService] Бейдж {id}: {err}`) end
+		if not ok then warn(`[DataService] Бейдж {id}: {awarded}`) end
+		if ok and awarded and player.Parent == Players then
+			notify:FireClient(player, "notify.badge_earned", "Good", { badge = key })
+		end
 	end)
 end
 
@@ -521,9 +534,8 @@ function DataService:RecordNight(player: Player, night: number, stars: number): 
 	if night == #Nights then profile.Journal.Endings[if stars >= 2 then "Good" else "Bad"] = true end
 	profile.UnlockedNight = math.max(profile.UnlockedNight, math.min(night + 1, #Nights))
 	player:SetAttribute("UnlockedNight", profile.UnlockedNight)
-	local badges: { [string]: number } = Config.BADGES
-	awardBadge(player, badges["Night" .. key] or 0)
-	if stars == 3 then awardBadge(player, Config.BADGES.PerfectNight) end
+	awardBadge(player, "Night" .. key)
+	if stars == 3 then awardBadge(player, "PerfectNight") end
 	return true
 end
 
@@ -567,6 +579,9 @@ local function advanceQuests(player: Player, profile: Profile, metric: Quests.Me
 	local balance = asInteger(profile.Tenge + payout)
 	if not balance then return end
 	for _, update in updated do update.Counts[metric] = update.Value end
+	if #updated > 0 then
+		player:SetAttribute("QuestProgressRevision", (player:GetAttribute("QuestProgressRevision") or 0) + 1)
+	end
 	if payout > 0 then
 		profile.Tenge = balance
 		publishTenge(player, balance)
