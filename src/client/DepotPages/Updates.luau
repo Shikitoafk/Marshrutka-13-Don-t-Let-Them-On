@@ -1,7 +1,6 @@
 --!strict
 
 local AvatarEditorService = game:GetService("AvatarEditorService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -10,6 +9,7 @@ local Strings = require(Shared:WaitForChild("Strings"))
 local Style = require(script.Parent.Style)
 local UI = Style.UI
 
+local favoritePending = false
 local entries = { "progress", "winter", "nights" }
 local Updates = { Id = "Updates", Title = "meta.updates", Count = #entries }
 
@@ -27,53 +27,58 @@ local function favoriteRow(list: ScrollingFrame)
 	status.Position = UDim2.fromScale(0.035, 0.43)
 	status.Size = UDim2.fromScale(0.93, 0.48)
 	status.TextColor3 = UI.MutedText
-	local player = Players.LocalPlayer
-	local available = player:GetAttribute("FavoriteRewardAvailable") == true
-	local ok, remote = pcall(Remotes.Function, "FavoriteReward")
-	local buttons: { TextButton } = {}
+	local prompt = Style.button(row, Strings.get("favorite.add"))
+	prompt.Name = "AddFavorite"
+	prompt.Position = UDim2.new(0, 10, 0, 83)
+	prompt.Size = UDim2.new(1, -20, 0, UI.MinTouchSize.Y)
+	prompt.BackgroundColor3, prompt.TextColor3 = UI.Primary, UI.PrimaryText
+	prompt.Visible = false
+
 	local function received()
 		status.Text, status.TextColor3 = Strings.get("favorite.received"), UI.Success
-		for _, button in buttons do button.Visible = false end
+		prompt.Visible = false
 		row.Size = UDim2.new(1, -9, 0, 91)
 	end
-	task.spawn(function()
-		local loaded, profile = pcall(function() return Remotes.Function("GetProfile"):InvokeServer() end)
-		if row.Parent and loaded and type(profile) == "table" and profile.FavoriteRewarded == true then received() end
-	end)
-	if not available or not ok then return end
 
-	row.Size = UDim2.new(1, -9, 0, 142)
-	heading.Position, heading.Size = UDim2.fromOffset(10, 4), UDim2.new(1, -20, 0, 31)
-	status.Position, status.Size = UDim2.fromOffset(10, 36), UDim2.new(1, -20, 0, 44)
-	status.Text = Strings.get("favorite.instructions")
-	local prompt = Style.button(row, Strings.get("favorite.add"))
-	prompt.Position = UDim2.new(0, 10, 0, 83)
-	prompt.Size = UDim2.new(0.5, -15, 0, UI.MinTouchSize.Y)
-	local verify = Style.button(row, Strings.get("favorite.verify"))
-	buttons = { prompt, verify }
-	verify.Position = UDim2.new(0.5, 5, 0, 83)
-	verify.Size = UDim2.new(0.5, -15, 0, UI.MinTouchSize.Y)
-	verify.BackgroundColor3, verify.TextColor3 = UI.Primary, UI.PrimaryText
-	prompt.Activated:Connect(function()
-		local shown = pcall(AvatarEditorService.PromptSetFavorite, AvatarEditorService, game.PlaceId, Enum.AvatarItemType.Asset, true)
-		if not shown then status.Text = Strings.get("favorite.instructions") end
-	end)
-	verify.Activated:Connect(function()
-		if not verify.Interactable then return end
-		verify.Interactable = false
-		status.Text = Strings.get("favorite.checking")
-		local called, result = pcall(function() return remote:InvokeServer() end)
-		if not row.Parent then return end
-		if called and result == "favorite.received" then
+	task.spawn(function()
+		local ok, profile = pcall(function() return Remotes.Function("GetProfile"):InvokeServer() end)
+		if not row.Parent or not ok or type(profile) ~= "table" then return end
+		if profile.FavoriteRewarded == true then
 			received()
 			return
 		end
-		if called and (result == "favorite.missing" or result == "favorite.wait") then
-			status.Text = Strings.get(result)
-		else
+		if game.PlaceId == 0 then return end
+		status.Text = Strings.get("favorite.instructions")
+		row.Size = UDim2.new(1, -9, 0, 142)
+		heading.Position, heading.Size = UDim2.fromOffset(10, 4), UDim2.new(1, -20, 0, 31)
+		status.Position, status.Size = UDim2.fromOffset(10, 36), UDim2.new(1, -20, 0, 44)
+		prompt.Visible = true
+	end)
+
+	prompt.Activated:Connect(function()
+		if favoritePending then return end
+		favoritePending, prompt.Interactable = true, false
+		local completed = AvatarEditorService.PromptSetFavoriteCompleted:Once(function(result)
+			if result == Enum.AvatarPromptResult.Success then
+				local called, awarded, statusKey = pcall(function()
+					return Remotes.Function("FavoriteReward"):InvokeServer()
+				end)
+				if row.Parent then
+					if called and awarded == true then received()
+					else status.Text = Strings.get(if called and statusKey == "favorite.wait" then "favorite.wait" else "favorite.unavailable") end
+				end
+			elseif row.Parent and result == Enum.AvatarPromptResult.Failed then
+				status.Text = Strings.get("favorite.unavailable")
+			end
+			favoritePending = false
+			if row.Parent then prompt.Interactable = true end
+		end)
+		local shown = pcall(AvatarEditorService.PromptSetFavorite, AvatarEditorService, game.PlaceId, Enum.AvatarItemType.Asset, true)
+		if not shown then
+			completed:Disconnect()
+			favoritePending, prompt.Interactable = false, true
 			status.Text = Strings.get("favorite.unavailable")
 		end
-		verify.Interactable = true
 	end)
 end
 

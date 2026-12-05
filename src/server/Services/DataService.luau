@@ -17,7 +17,7 @@ local Nights = require(Shared:WaitForChild("Nights"))
 local PlayerSettings = require(Shared:WaitForChild("PlayerSettings"))
 local Quests = require(Shared:WaitForChild("Quests"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
-local FavoriteVerifier = require(script.Parent.Parent.FavoriteVerifier)
+local RateLimit = require(script.Parent.Parent.RateLimit)
 
 local AUTOSAVE_INTERVAL = 2 * 60
 local LOAD_RETRY_INTERVAL = 30
@@ -55,8 +55,6 @@ type Session = {
 	profile: Profile?,
 	tutorialOffered: boolean,
 	lastFullRoute: number,
-	favoritePending: boolean,
-	favoriteNextCall: number,
 	expiresAt: number,
 	loading: boolean,
 	recovering: boolean,
@@ -81,7 +79,6 @@ local rounds: { GetRiders: (any) -> { Player } }? = nil
 local analytics: { Purchase: (any, Player, "tenge", string) -> () }? = nil
 local cosmeticLastCall: { [Player]: number } = {}
 local cosmeticBusy: { [Player]: boolean } = {}
-local favoriteSupported = false
 setmetatable(cosmeticLastCall, { __mode = "k" })
 setmetatable(cosmeticBusy, { __mode = "k" })
 
@@ -349,7 +346,6 @@ local function loadSession(session: Session)
 		if not session.closing and session.player.Parent == Players then
 			grantDaily(profile)
 			session.player:SetAttribute("ShowTutorial", not session.tutorialOffered)
-			session.player:SetAttribute("FavoriteRewardAvailable", favoriteSupported and FavoriteVerifier.available())
 			session.player:SetAttribute("UnlockedNight", profile.UnlockedNight)
 			for _, category: Cosmetics.Category in Cosmetics.Categories do
 				session.player:SetAttribute("Equipped" .. category, profile.Equipped[category])
@@ -383,8 +379,6 @@ local function openSession(player: Player): Session?
 		profile = nil,
 		tutorialOffered = false,
 		lastFullRoute = 0,
-		favoritePending = false,
-		favoriteNextCall = 0,
 		expiresAt = 0,
 		loading = true,
 		recovering = false,
@@ -649,45 +643,31 @@ local function cosmeticAction(player: Player, action: unknown, category: unknown
 	return true, if action == "Equip" then "cosmetics.equipped" else "shop.owned"
 end
 
-local function favoriteReward(player: Player): string
-	if not FavoriteVerifier.available() then return "favorite.unavailable" end
+local function favoriteReward(player: Player): (boolean, string)
 	local session = sessions[player]
 	local profile = if session then session.profile else nil
 	if not (session and profile) or session.closing or session.expiresAt <= os.time() or shuttingDown then
-		return "favorite.unavailable"
+		return false, "favorite.unavailable"
 	end
-	if profile.FavoriteRewarded then return "favorite.received" end
+	if profile.FavoriteRewarded then return true, "favorite.received" end
 	local round = rounds
-	if round and table.find(round:GetRiders(), player) then return "favorite.unavailable" end
-	local now = os.clock()
-	if session.favoritePending or now < session.favoriteNextCall then return "favorite.wait" end
-	session.favoritePending, session.favoriteNextCall = true, now + FavoriteVerifier.RetrySeconds
-	local confirmed = FavoriteVerifier.check(player.UserId)
-	session.favoritePending = false
-	if sessions[player] ~= session or session.profile ~= profile or session.closing or session.expiresAt <= os.time()
-		or shuttingDown or (round and table.find(round:GetRiders(), player))
-	then return "favorite.unavailable" end
-	if confirmed == nil then return "favorite.unavailable" end
-	if not confirmed then return "favorite.missing" end
+	if round and table.find(round:GetRiders(), player) then return false, "favorite.unavailable" end
 	local balance = asInteger(profile.Tenge + Config.FINISH_BONUS)
-	if not balance then return "favorite.unavailable" end
+	if not balance then return false, "favorite.unavailable" end
 	profile.Tenge, profile.FavoriteRewarded = balance, true
 	publishTenge(player, balance)
-	return "favorite.received"
+	return true, "favorite.received"
 end
 
 function DataService:Init(services: { [string]: any })
 	monetization = services.MonetizationService
 	rounds = services.RoundService
 	analytics = services.AnalyticsService
-	-- Оркестратор регистрирует функцию сети. Старые сборки продолжают загружать профиль.
-	local favoriteAvailable, favoriteRemote = pcall(Remotes.Function, "FavoriteReward")
-	favoriteSupported = favoriteAvailable
-	if favoriteAvailable then
-		favoriteRemote.OnServerInvoke = function(player: Player, ...: unknown): string
-			if select("#", ...) ~= 0 then return "favorite.unavailable" end
-			return favoriteReward(player)
-		end
+	local allowFavorite = RateLimit.new(1)
+	Remotes.Function("FavoriteReward").OnServerInvoke = function(player: Player, ...: unknown): (boolean, string)
+		if not allowFavorite(player) then return false, "favorite.wait" end
+		if select("#", ...) ~= 0 then return false, "favorite.unavailable" end
+		return favoriteReward(player)
 	end
 	Remotes.Function("GetProfile").OnServerInvoke = function(player)
 		local session = sessions[player]
