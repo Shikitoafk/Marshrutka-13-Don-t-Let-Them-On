@@ -7,7 +7,7 @@ local Style = require(script.Style)
 local UI = Style.UI
 
 local DepotPages = {}
-local PAGES = { require(script.Journal), require(script.Daily) }
+local PAGES = { require(script.Journal), require(script.Daily), require(script.Quests) }
 local DISPLAY_ORDER = 13
 
 function DepotPages.mount(screen: ScreenGui, lobby: Frame): (() -> (), () -> ())

@@ -15,6 +15,7 @@ local DailyRewards = require(Shared:WaitForChild("DailyRewards"))
 local JournalEntries = require(Shared:WaitForChild("JournalEntries"))
 local Nights = require(Shared:WaitForChild("Nights"))
 local PlayerSettings = require(Shared:WaitForChild("PlayerSettings"))
+local Quests = require(Shared:WaitForChild("Quests"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local AUTOSAVE_INTERVAL = 2 * 60
@@ -29,6 +30,8 @@ type JournalCategory = "Anomalies" | "Events" | "Endings"
 type Found = { [string]: boolean }
 type Journal = { Anomalies: Found, Events: Found, Endings: Found }
 type Daily = { Day: number, Step: number, Amount: number }
+type QuestProgress = { Period: number, Counts: { [Quests.Metric]: number } }
+type QuestBook = { Day: QuestProgress, Week: QuestProgress }
 export type Profile = {
 	Tenge: number,
 	Stats: { [StatName]: number },
@@ -40,6 +43,7 @@ export type Profile = {
 	Settings: PlayerSettings.Values,
 	Journal: Journal,
 	Daily: Daily,
+	Quests: QuestBook,
 }
 
 type Session = {
@@ -48,6 +52,7 @@ type Session = {
 	id: string,
 	profile: Profile?,
 	tutorialOffered: boolean,
+	lastFullRoute: number,
 	expiresAt: number,
 	loading: boolean,
 	recovering: boolean,
@@ -92,6 +97,16 @@ local function readDiscoveries(raw: any, ids: { string }): Found
 	return found
 end
 
+local function readQuestPeriod(raw: any, period: number, goals: { Quests.Goal }): QuestProgress
+	local counts: { [Quests.Metric]: number } = {}
+	if type(raw) == "table" and raw.Period == period and type(raw.Counts) == "table" then
+		for _, goal in goals do
+			counts[goal.Metric] = math.clamp(asInteger(raw.Counts[goal.Metric]) or 0, 0, goal.Target)
+		end
+	end
+	return { Period = period, Counts = counts }
+end
+
 local function readProfile(raw: any): Profile
 	local data = if type(raw) == "table" then raw else {}
 	local stats = if type(data.Stats) == "table" then data.Stats else {}
@@ -101,6 +116,8 @@ local function readProfile(raw: any): Profile
 	local equipped: { [Cosmetics.Category]: string } = {}
 	local journal = if type(data.Journal) == "table" then data.Journal else {}
 	local daily = if type(data.Daily) == "table" then data.Daily else {}
+	local quests = if type(data.Quests) == "table" then data.Quests else {}
+	local periods = Quests.periodsAt(os.time())
 	for _, category: Cosmetics.Category in Cosmetics.Categories do
 		for _, item in Cosmetics.list(category) do
 			if item.Id == Cosmetics.Default[category] or (type(data.OwnedCosmetics) == "table" and data.OwnedCosmetics[item.Id] == true) then
@@ -152,6 +169,10 @@ local function readProfile(raw: any): Profile
 			Step = math.clamp(asInteger(daily.Step) or 0, 0, #DailyRewards.Amounts),
 			Amount = math.max(0, asInteger(daily.Amount) or 0),
 		},
+		Quests = {
+			Day = readQuestPeriod(quests.Day, periods.Day, Quests.Goals.Day),
+			Week = readQuestPeriod(quests.Week, periods.Week, Quests.Goals.Week),
+		},
 	}
 end
 
@@ -171,6 +192,10 @@ local function copyProfile(profile: Profile): Profile
 			Endings = table.clone(profile.Journal.Endings),
 		},
 		Daily = table.clone(profile.Daily),
+		Quests = {
+			Day = { Period = profile.Quests.Day.Period, Counts = table.clone(profile.Quests.Day.Counts) },
+			Week = { Period = profile.Quests.Week.Period, Counts = table.clone(profile.Quests.Week.Counts) },
+		},
 	}
 end
 
@@ -184,6 +209,16 @@ local function grantDaily(profile: Profile): boolean
 	daily.Day, daily.Step, daily.Amount = today, nextStep, balance - profile.Tenge
 	profile.Tenge = balance
 	return true
+end
+
+local function refreshQuests(profile: Profile)
+	local periods = Quests.periodsAt(os.time())
+	for _, period in Quests.Periods do
+		local index = periods[period]
+		if profile.Quests[period].Period < index then
+			profile.Quests[period] = { Period = index, Counts = {} }
+		end
+	end
 end
 
 local function leaseExpiry(info: DataStoreKeyInfo?, sessionId: string): number?
@@ -339,6 +374,7 @@ local function openSession(player: Player): Session?
 		id = HttpService:GenerateGUID(false),
 		profile = nil,
 		tutorialOffered = false,
+		lastFullRoute = 0,
 		expiresAt = 0,
 		loading = true,
 		recovering = false,
@@ -380,6 +416,7 @@ local function saveSession(session: Session, final: boolean)
 		record.Settings = snapshot.Settings
 		record.Journal = snapshot.Journal
 		record.Daily = snapshot.Daily
+		record.Quests = snapshot.Quests
 		record.TutorialOffered = tutorialOffered
 		metadata.SessionId = if final then nil else session.id
 		metadata.SessionExpiresAt = if final then nil else os.time() + LEASE_DURATION
@@ -507,6 +544,31 @@ function DataService:AddTenge(player: Player, amount: number): boolean
 	return true
 end
 
+local function advanceQuests(player: Player, profile: Profile, metric: Quests.Metric)
+	refreshQuests(profile)
+	local payout = 0
+	local updated: { { Counts: { [Quests.Metric]: number }, Value: number } } = {}
+	for _, period in Quests.Periods do
+		local goals = Quests.Goals[period]
+		local counts = profile.Quests[period].Counts
+		for _, goal in goals do
+			if goal.Metric ~= metric then continue end
+			local count = counts[metric] or 0
+			if count >= goal.Target then break end
+			if count + 1 == goal.Target then payout += goal.Reward end
+			table.insert(updated, { Counts = counts, Value = count + 1 })
+			break
+		end
+	end
+	local balance = asInteger(profile.Tenge + payout)
+	if not balance then return end
+	for _, update in updated do update.Counts[metric] = update.Value end
+	if payout > 0 then
+		profile.Tenge = balance
+		publishTenge(player, balance)
+	end
+end
+
 function DataService:IncrementStat(player: Player, name: string): boolean
 	if name ~= "Runs" and name ~= "Wins" and name ~= "Caught" then
 		return false
@@ -520,6 +582,18 @@ function DataService:IncrementStat(player: Player, name: string): boolean
 		return false
 	end
 	profile.Stats[name] = value
+	if name == "Wins" or name == "Caught" then advanceQuests(player, profile, name) end
+	return true
+end
+
+-- Номер рейса монотонно растёт в рамках сервера. Каждый бит соответствует обслуженной остановке.
+function DataService:RecordFullRoute(player: Player, runNumber: number, stopMask: number): boolean
+	if not asInteger(runNumber) or runNumber < 1 or stopMask ~= Quests.FullStopMask then return false end
+	local profile = mutableProfile(player)
+	local session = sessions[player]
+	if not (profile and session) or runNumber <= session.lastFullRoute then return false end
+	session.lastFullRoute = runNumber
+	advanceQuests(player, profile, "FullRoute")
 	return true
 end
 
@@ -572,6 +646,7 @@ function DataService:Init(services: { [string]: any })
 		local session = sessions[player]
 		local profile = if session and not session.closing and session.expiresAt > os.time() and not shuttingDown then session.profile else nil
 		if profile and grantDaily(profile) then publishTenge(player, profile.Tenge) end
+		if profile then refreshQuests(profile) end
 		return self:GetProfile(player)
 	end
 	local available, remote = pcall(Remotes.Function, "CosmeticAction")
