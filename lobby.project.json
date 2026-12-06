@@ -14,6 +14,7 @@
         "RateLimit": { "$path": "src/server/RateLimit.luau" },
         "Services": {
           "$className": "Folder",
+          "StoryDepot": { "$path": "src/server/Art/StoryDepot.luau" },
           "DataService": { "$path": "src/server/Services/DataService.luau" },
           "MonetizationService": { "$path": "src/server/Services/MonetizationService.luau" },
           "AnalyticsService": { "$path": "src/server/Services/AnalyticsService.luau" },
@@ -42,6 +43,7 @@
           },
           "Controllers": {
             "$className": "Folder",
+            "StoryPapers": { "$path": "src/client/Art/StoryPapers.luau" },
             "LobbyController": { "$path": "src/client/Controllers/LobbyController.luau" },
             "PartyController": { "$path": "src/lobby/client/PartyController.luau" },
             "ResultsController": { "$path": "src/client/Controllers/ResultsController.luau" },
