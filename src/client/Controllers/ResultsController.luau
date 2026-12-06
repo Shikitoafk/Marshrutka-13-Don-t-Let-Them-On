@@ -31,7 +31,7 @@ local TOAST_COLORS: { [string]: Color3 } = {
 	Bad = Color3.fromRGB(118, 44, 50),
 }
 
-type Summary = { Won: boolean, Tenge: number, Caught: number, Mistakes: number, StopsReached: number, Night: number?, Stars: number? }
+type Summary = { Won: boolean, Tenge: number, Caught: number, Mistakes: number, StopsReached: number, Night: number?, Stars: number?, Ending: string? }
 
 local function roundCorners(gui: GuiObject)
 	local corner = Instance.new("UICorner")
@@ -166,9 +166,10 @@ function ResultsController:Start()
 	local unlock = label(body, "NightUnlocked", UDim2.fromScale(0, 0), UDim2.new(1, -12, 0, 20), 17)
 	unlock.LayoutOrder = 3
 	unlock.TextColor3 = AMBER
+	local storyNote = label(body, "StoryNote", UDim2.fromScale(0, 0), UDim2.new(1, -14, 0, 0), 17)
 	local quests = label(body, "QuestProgress", UDim2.fromScale(0, 0), UDim2.new(1, -14, 0, 0), 16)
 	local badges = label(body, "NewBadges", UDim2.fromScale(0, 0), UDim2.new(1, -14, 0, 0), 16)
-	for index, line in { quests, badges } do
+	for index, line in { storyNote, quests, badges } do
 		line.LayoutOrder = 3 + index
 		line.TextScaled = false
 		line.TextSize = 14
@@ -177,6 +178,8 @@ function ResultsController:Start()
 		line.TextTruncate = Enum.TextTruncate.None
 		line.TextColor3 = ArtUI.MutedText
 	end
+	storyNote.TextColor3 = AMBER
+	storyNote.Visible = false
 	local depot = button(panel, "ReturnToDepot", Strings.get("results.depot"), UDim2.new(0.06, 0, 1, -6), UDim2.new(0.88, 0, 0, 48))
 	depot.AnchorPoint = Vector2.new(0, 1)
 	constrain(depot, Vector2.new(0, 48), Vector2.new(math.huge, math.huge))
@@ -333,6 +336,11 @@ function ResultsController:Start()
 		local stars = if summary.Stars then math.clamp(math.floor(summary.Stars), 0, 3) else 0
 		eligibleUnlock = if night and stars > 0 and Nights[night.Index + 1] then night.Index + 1 else nil
 		showUnlock()
+		local shift = if night and stars > 0 and Nights[night.Index + 1] then night.Index + 1 else nil
+		storyNote.Text = if summary.Ending == "Good" or summary.Ending == "Bad" then Strings.get("story.results.unsigned")
+			elseif shift then Strings.get("story.results.note", { number = shift })
+			else ""
+		storyNote.Visible = storyNote.Text ~= ""
 		rating.Text = if night then "☆☆☆" else ""
 		for index = 1, stars do
 			task.delay(index * 0.22, function()
