@@ -130,6 +130,7 @@ function LobbyController:Start()
 	local localPlayer = Players.LocalPlayer
 	local playerGui = localPlayer:WaitForChild("PlayerGui")
 	local studio = RunService:IsStudio()
+	local separateDepot = script.Parent:FindFirstChild("PartyController") ~= nil
 	local lobbyPreview = studio and Workspace:GetAttribute("StudioHudLobbyPreview") == true
 	local nightSelect = Remotes.Event("NightSelect")
 
@@ -244,6 +245,35 @@ function LobbyController:Start()
 		closePages()
 		openTutorial()
 	end)
+
+	if separateDepot then
+		-- The 3D depot is the lobby. Keep its utilities reachable without covering the buses.
+		panel.AnchorPoint = Vector2.new(0.5, 1)
+		panel.Position = UDim2.new(0.5, 0, 1, -6)
+		panel.Size = UDim2.new(0.76, 0, 0, 58)
+		local roundControls: { GuiObject } = { title, countdown, list, choose, readyButton }
+		for _, control in roundControls do
+			control.Visible = false
+		end
+		updatesButton.AnchorPoint = Vector2.new(0, 1)
+		updatesButton.Position = UDim2.new(0.025, 0, 1, -5)
+		updatesButton.Size = UDim2.new(0.38, 0, 0, 48)
+		metaButton.Position = UDim2.new(0.425, 0, 1, -5)
+		metaButton.Size = UDim2.new(0.32, 0, 0, 48)
+		howToPlay.Position = UDim2.new(0.77, 0, 1, -5)
+		howToPlay.Size = UDim2.new(0.2, 0, 0, 48)
+		local partyGui = playerGui:WaitForChild("DepotParty") :: ScreenGui
+		local function updateMenu()
+			if partyGui.Enabled then
+				closePages()
+				closeTutorial()
+			end
+			screen.Enabled = not partyGui.Enabled
+		end
+		partyGui:GetPropertyChangedSignal("Enabled"):Connect(updateMenu)
+		updateMenu()
+		return
+	end
 
 	local state = "Lobby"
 	local readyByUserId: ReadyByUserId = {}

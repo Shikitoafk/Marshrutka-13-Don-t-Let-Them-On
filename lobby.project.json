@@ -39,6 +39,8 @@
           "Controllers": {
             "$className": "Folder",
             "LobbyController": { "$path": "src/client/Controllers/LobbyController.luau" },
+            "PartyController": { "$path": "src/lobby/client/PartyController.luau" },
+            "ResultsController": { "$path": "src/client/Controllers/ResultsController.luau" },
             "ShopController": { "$path": "src/client/Controllers/ShopController.luau" },
             "SettingsController": { "$path": "src/client/Controllers/SettingsController.luau" },
             "AtmosphereController": { "$path": "src/client/Controllers/AtmosphereController.luau" }
