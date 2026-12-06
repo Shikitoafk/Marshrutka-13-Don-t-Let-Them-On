@@ -141,6 +141,11 @@ function NightService:OnLeaderChanged(leader: Player?)
 	end
 end
 
+-- L01: ночь компании из TeleportData. Данным не верим — не выше открытой у хозяина (его профиль уже должен быть загружен).
+function NightService:SetNight(night: number, host: Player)
+	selected = math.clamp(math.floor(night), 1, unlockedNight(host))
+end
+
 local function sendInfo(player: Player)
 	local night = Nights[selected]
 	Remotes.Event("NightInfo"):FireClient(player, selected, night.Rules, { NameKey = night.NameKey, Events = night.Events })
