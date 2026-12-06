@@ -70,11 +70,12 @@ function Depot:Start()
 	art.Name = "DepotArtwork"
 	local frame = floor.CFrame * CFrame.new(0, floor.Size.Y / 2, 0)
 	Building.make(art, frame, floor.Size)
+	local first = bays[1].body
+	Building.driveAisle(art, frame, floor.Size, first.Position + first.CFrame.LookVector * (first.Size.Z / 2))
 	for index, bay in bays do
 		parkGazelle(template, art, bay.body, index)
-		Building.bay(art, frame, bay.body.Position, index)
-		local x = frame:PointToObjectSpace(bay.body.Position).X
-		Signs.bay(art, frame * CFrame.new(x, 9.72, 11) * CFrame.Angles(0, math.pi, 0), index, Config.ROUTE_NUMBER)
+		local strip, light = Building.bay(art, bay.body, bay.door, index)
+		Signs.bay(art, bay, index, Config.MAX_PLAYERS_PER_BUS, strip, light)
 	end
 
 	local count = 0
@@ -97,7 +98,7 @@ function Depot:Start()
 		bay.door.Transparency, bay.door.CastShadow = 1, false
 	end
 	spawn.Transparency, spawn.CastShadow = 1, false
-	floor.Color, floor.Material = Color3.fromRGB(88, 89, 91), Enum.Material.Asphalt
+	floor.Color, floor.Material = Color3.fromRGB(105, 107, 106), Enum.Material.Concrete
 end
 
 return Depot

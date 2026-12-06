@@ -4,7 +4,7 @@ local Building = {}
 local STEEL = Color3.fromRGB(55, 67, 70)
 local WALL = Color3.fromRGB(97, 110, 113)
 local LOWER_WALL = Color3.fromRGB(47, 77, 76)
-local MARKING = Color3.fromRGB(170, 136, 78)
+local MARKING = Color3.fromRGB(208, 167, 82)
 local SNOW = Color3.fromRGB(184, 209, 231)
 local AMBER = Color3.fromRGB(236, 186, 125)
 
@@ -19,7 +19,7 @@ function Building.part(parent: Instance, name: string, size: Vector3, frame: CFr
 	return piece
 end
 
-local function lamp(parent: Instance, frame: CFrame, length: number, range: number, brightness: number, tint: Color3): BasePart
+local function lamp(parent: Instance, frame: CFrame, length: number, range: number, brightness: number, tint: Color3): (BasePart, SurfaceLight)
 	local housing = Building.part(parent, "LampHousing", Vector3.new(length + .34, .25, .64), frame, STEEL, Enum.Material.Metal)
 	local lens = Building.part(parent, "LampTube", Vector3.new(length, .14, .34), frame * CFrame.new(0, -.18, 0),
 		tint:Lerp(Color3.fromRGB(142, 114, 87), .25), Enum.Material.Neon)
@@ -27,22 +27,106 @@ local function lamp(parent: Instance, frame: CFrame, length: number, range: numb
 	light.Face, light.Brightness, light.Range = Enum.NormalId.Bottom, brightness, range
 	light.Color, light.Angle, light.Shadows = tint, 145, false
 	light.Parent = lens
-	return housing
+	return housing, light
 end
 
-function Building.bay(parent: Instance, depotFrame: CFrame, center: Vector3, index: number)
-	local x = depotFrame:PointToObjectSpace(center).X
+function Building.bay(parent: Instance, body: BasePart, door: BasePart, index: number): (Part, SurfaceLight)
+	local frame = body.CFrame * CFrame.new(0, -body.Size.Y / 2, 0)
+	local halfWidth, halfLength = body.Size.X / 2, body.Size.Z / 2
+	local stripeX, stripeLength = halfWidth + 1.65, body.Size.Z + 3
 	for _, side in { -1, 1 } do
-		Building.part(parent, "BayStripe", Vector3.new(.16, .018, 22), depotFrame * CFrame.new(x + side * 5.5, .016, -4), MARKING, Enum.Material.SmoothPlastic)
+		Building.part(parent, "BayStripe", Vector3.new(.22, .018, stripeLength), frame * CFrame.new(side * stripeX, .025, 0),
+			MARKING, Enum.Material.SmoothPlastic)
 	end
-	Building.part(parent, "WheelStop", Vector3.new(5.2, .23, .56), depotFrame * CFrame.new(x, .115, -14.9), STEEL, Enum.Material.Metal)
-	local lightZ = if index % 2 == 0 then 8 else 1
-	local fixture = lamp(parent, depotFrame * CFrame.new(x, 10.9, lightZ) * CFrame.Angles(0, math.pi / 2, 0), 4.4, 20, 1.15, AMBER)
+	Building.part(parent, "BayBackStripe", Vector3.new(stripeX * 2, .018, .23),
+		frame * CFrame.new(0, .026, stripeLength / 2), MARKING, Enum.Material.SmoothPlastic)
+	Building.part(parent, "WheelStop", Vector3.new(body.Size.X * .74, .23, .56), frame * CFrame.new(0, .115, halfLength + .83),
+		STEEL, Enum.Material.Metal)
+	local sideDoor = frame:PointToObjectSpace(door.Position)
+	local strip = Building.part(parent, "BoardingStrip", Vector3.new(.22, .045, 2.85),
+		frame * CFrame.new(sideDoor.X + .76, .05, sideDoor.Z), STEEL, Enum.Material.SmoothPlastic)
+	local fixture, light = lamp(parent, frame * CFrame.new(.65, 10.58, sideDoor.Z) * CFrame.Angles(0, math.pi / 2, 0), 4.4, 20, 1.01, AMBER)
 	if index == 3 then
 		local bounce = Instance.new("SurfaceLight")
 		bounce.Face, bounce.Color = Enum.NormalId.Top, Color3.fromRGB(134, 155, 184)
 		bounce.Range, bounce.Angle, bounce.Brightness, bounce.Shadows = 28, 156, .54, false
 		bounce.Parent = fixture
+	end
+	return strip, light
+end
+
+local function concrete(parent: Instance, frame: CFrame, floorSize: Vector3)
+	local halfX, halfZ = floorSize.X / 2, floorSize.Z / 2
+	local joint = Color3.fromRGB(62, 67, 67)
+	for z = -halfZ + 10, halfZ - 1, 10 do
+		Building.part(parent, "SlabJoint", Vector3.new(floorSize.X - 1, .009, .055),
+			frame * CFrame.new(0, .007, z), joint, Enum.Material.SmoothPlastic)
+	end
+	for x = -halfX + 10, halfX - 1, 10 do
+		Building.part(parent, "SlabJoint", Vector3.new(.055, .009, floorSize.Z - 1),
+			frame * CFrame.new(x, .006, 0), joint, Enum.Material.SmoothPlastic)
+	end
+	local rng = Random.new(1317)
+	for _ = 1, 23 do
+		local x = rng:NextNumber(-halfX + 5, halfX - 5)
+		local z = rng:NextNumber(-halfZ + 4, halfZ - 4)
+		local pose = frame * CFrame.new(x, .017, z) * CFrame.Angles(0, rng:NextNumber(-.6, .6), math.pi / 2)
+		local stain = Building.part(parent, "ConcreteStain", Vector3.new(.008, rng:NextNumber(.28, 1.28), rng:NextNumber(1.4, 4.1)),
+			pose, Color3.fromRGB(52, 51, 44), Enum.Material.SmoothPlastic)
+		stain.Shape, stain.Transparency = Enum.PartType.Cylinder, .61
+	end
+end
+
+function Building.driveAisle(parent: Instance, frame: CFrame, floorSize: Vector3, nose: Vector3)
+	local firstEdge = frame:PointToObjectSpace(nose).Z - 4
+	local length = floorSize.X - 5
+	for _, z in { firstEdge, firstEdge - 11.5 } do
+		Building.part(parent, "AisleEdge", Vector3.new(length, .018, .21),
+			frame * CFrame.new(0, .024, z), MARKING, Enum.Material.SmoothPlastic)
+	end
+	for _, x in { -27, -14, 14, 27 } do
+		Building.part(parent, "AisleDash", Vector3.new(4.4, .018, .16),
+			frame * CFrame.new(x, .023, firstEdge - 5.75), Color3.fromRGB(160, 155, 130), Enum.Material.SmoothPlastic)
+	end
+	local arrow = frame * CFrame.new(0, .027, firstEdge - 6.45)
+	Building.part(parent, "ExitArrow", Vector3.new(.34, .018, 3.75), arrow, MARKING, Enum.Material.SmoothPlastic)
+	for _, side in { -1, 1 } do
+		Building.part(parent, "ExitArrowWing", Vector3.new(.34, .018, 1.65),
+			arrow * CFrame.new(side * .52, .002, -1.54) * CFrame.Angles(0, -side * math.rad(42), 0),
+			MARKING, Enum.Material.SmoothPlastic)
+	end
+end
+
+local function pitchedRoof(parent: Instance, frame: CFrame, floorSize: Vector3, eaves: number)
+	local half = floorSize.X / 2
+	local rise = 5.3
+	local peak = eaves + rise
+	local pitch = math.atan2(rise, half)
+	local span = math.sqrt(half * half + rise * rise)
+	for _, side in { -1, 1 } do
+		local slope = frame * CFrame.new(side * half * .5, eaves + rise * .5, 0) * CFrame.Angles(0, 0, -side * pitch)
+		Building.part(parent, "RoofSlope", Vector3.new(span + .62, .42, floorSize.Z + 1.1), slope,
+			Color3.fromRGB(106, 114, 118), Enum.Material.Metal)
+	end
+	local beamColor = Color3.fromRGB(85, 100, 103)
+	local function brace(a: Vector3, b: Vector3, size: number)
+		Building.part(parent, "RoofBrace", Vector3.new(size, size, (b - a).Magnitude),
+			frame * CFrame.lookAt((a + b) * .5, b), beamColor, Enum.Material.Metal)
+	end
+	for _, z in { -30, -15, 0, 15, 30 } do
+		local bottom = eaves - .70
+		brace(Vector3.new(-half, bottom, z), Vector3.new(half, bottom, z), .39)
+		for _, side in { -1, 1 } do
+			brace(Vector3.new(0, peak, z), Vector3.new(side * half, eaves, z), .35)
+			for i = 0, 2 do
+				local x0, x1 = side * half * i / 3, side * half * (i + 1) / 3
+				local top = eaves + rise * (1 - i / 3)
+				brace(Vector3.new(x0, top, z), Vector3.new(x1, bottom, z), .20)
+				if i ~= 0 or side == 1 then
+					brace(Vector3.new(x0, top, z), Vector3.new(x0, bottom, z), .20)
+				end
+			end
+		end
 	end
 end
 
@@ -86,9 +170,20 @@ function Building.make(parent: Instance, frame: CFrame, floorSize: Vector3)
 	local function block(name: string, size: Vector3, x: number, y: number, z: number, color: Color3, material: Enum.Material?, solid: boolean?)
 		return Building.part(parent, name, size, frame * CFrame.new(x, y, z), color, material or Enum.Material.Concrete, solid)
 	end
-	block("Roof", Vector3.new(floorSize.X + .8, .65, floorSize.Z), 0, roof, 0, Color3.fromRGB(82, 93, 100))
-	for _, z in { -30, -15, 0, 15, 30 } do
-		block("RoofBeam", Vector3.new(floorSize.X, .54, .42), 0, roof - .75, z, STEEL, Enum.Material.Metal)
+	pitchedRoof(parent, frame, floorSize, roof)
+	concrete(parent, frame, floorSize)
+	for _, z in { -halfZ + .45, halfZ - .45 } do
+		for _, side in { -1, 1 } do
+			local gable = frame * CFrame.new(side * halfX * .5, roof + 2.65, z)
+			local panel = Instance.new("WedgePart")
+			panel.Name = "Gable"
+			panel.Size = Vector3.new(.6, 5.3, halfX)
+			panel.CFrame = gable * CFrame.Angles(0, -side * math.pi / 2, 0)
+			panel.Color, panel.Material = WALL, Enum.Material.Metal
+			panel.Anchored, panel.CastShadow = true, false
+			panel.CanCollide, panel.CanQuery, panel.CanTouch = false, false, false
+			panel.Parent = parent
+		end
 	end
 	for _, side in { -1, 1 } do
 		local x = side * (halfX - .4)

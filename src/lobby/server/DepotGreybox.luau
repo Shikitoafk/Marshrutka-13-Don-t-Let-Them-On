@@ -9,7 +9,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local DepotGreybox = {}
 
 local GAP = 16 -- studs между маршрутками на стоянке
-local ASPHALT = Color3.fromRGB(45, 45, 50)
+local CONCRETE = Color3.fromRGB(102, 104, 107)
 local BODY = Color3.fromRGB(235, 200, 60)
 local DOOR = Color3.fromRGB(60, 60, 70)
 
@@ -21,15 +21,31 @@ local function part(parent: Instance, name: string, size: Vector3, cframe: CFram
 	return p
 end
 
+local function removeTemplateBaseplate()
+	local baseplate = Workspace:FindFirstChild("Baseplate")
+	if not (baseplate and baseplate:IsA("Part") and baseplate.Anchored and baseplate.Locked
+		and baseplate.CFrame == CFrame.new(0, -8, 0) and baseplate.Size == Vector3.new(2048, 16, 2048)
+		and baseplate.Material == Enum.Material.Plastic and baseplate.Color == Color3.fromRGB(91, 91, 91)) then return end
+	local children = baseplate:GetChildren()
+	local grid = children[1]
+	if #children == 1 and grid and grid:IsA("Texture") and grid.Face == Enum.NormalId.Top
+		and grid.Texture == "rbxassetid://6372755229" then
+		baseplate:Destroy()
+	end
+end
+
 -- Строит депо синхронно в Init: PartyService в Start уже находит маршрутки.
 function DepotGreybox:Init(_services: { [string]: any })
-	if Workspace:FindFirstChild("Depot") then
+	local existingDepot = Workspace:FindFirstChild("Depot")
+	if existingDepot then
+		local floor = existingDepot:FindFirstChild("Floor")
+		if floor and floor:IsA("BasePart") and floor.CanCollide then removeTemplateBaseplate() end
 		return
 	end
 	local depot = Instance.new("Folder")
 	depot.Name = "Depot"
 	local width = Config.LOBBY_BUSES * GAP + 20
-	part(depot, "Floor", Vector3.new(width, 1, 80), CFrame.new(0, -0.5, 0), ASPHALT)
+	part(depot, "Floor", Vector3.new(width, 1, 80), CFrame.new(0, -0.5, 0), CONCRETE).Material = Enum.Material.Concrete
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name, spawn.Size, spawn.CFrame, spawn.Anchored = "Spawn", Vector3.new(10, 1, 10), CFrame.new(0, 0.5, 28), true
 	spawn.Neutral, spawn.Duration = true, 0
@@ -47,6 +63,7 @@ function DepotGreybox:Init(_services: { [string]: any })
 		bus.Parent = buses
 	end
 	depot.Parent = Workspace
+	removeTemplateBaseplate()
 end
 
 return DepotGreybox
