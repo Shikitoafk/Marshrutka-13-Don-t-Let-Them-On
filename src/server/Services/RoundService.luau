@@ -283,12 +283,45 @@ function RoundService:Start()
 	local places = Config.PLACE_IDS
 	local twoPlaces = places.Lobby ~= 0 and places.Game ~= 0 and not RunService:IsStudio()
 	local arrived = false
+	local leaving: { [Player]: true } = {}
+	Players.PlayerRemoving:Connect(function(player)
+		leaving[player] = nil
+	end)
+
+	-- L01b: в депо — профиль сохраняем и отпускаем до TeleportAsync (иначе в депо он ещё занят этим сервером);
+	-- не вышло — игрок остаётся здесь со своим профилем.
+	local function sendToDepot(player: Player)
+		if leaving[player] then
+			return
+		end
+		leaving[player] = true
+		local data = registry.DataService
+		local ok, err: any = true, nil
+		if data and data.SaveAndReleaseForTeleport then
+			ok, err = pcall(data.SaveAndReleaseForTeleport, data, player)
+			ok = ok and err == true
+		end
+		if ok and player.Parent then
+			ok, err = pcall(TeleportService.TeleportAsync, TeleportService, places.Lobby, { player })
+		end
+		if not ok then
+			warn(`[RoundService] {player.Name} не отправлен в депо: {err}`)
+			if data and data.ResumeAfterTeleportFailure then
+				data:ResumeAfterTeleportFailure(player)
+			end
+			leaving[player] = nil
+			if player.Parent then
+				notify:FireClient(player, "notify.teleport_failed", "Bad")
+			end
+		end
+	end
+
 	local function arrive(player: Player)
 		if not twoPlaces then
 			return
 		end
 		if game.PrivateServerId == "" then
-			pcall(TeleportService.TeleportAsync, TeleportService, places.Lobby, { player }) -- публичный сервер игры: в депо
+			task.spawn(sendToDepot, player) -- публичный сервер игры: в депо
 			return
 		end
 		local data: any = player:GetJoinData().TeleportData -- приходит от клиента-телепорта: каждое поле проверяем ниже
@@ -336,6 +369,29 @@ function RoundService:Start()
 	for _, player in Players:GetPlayers() do
 		arrive(player)
 	end
+
+	-- «В депо» на итогах (CX): PartyAction("ReturnToDepot"). Не посреди своего рейса — там награды ещё пишутся в профиль.
+	local allowDepot = RateLimit.new(1)
+	Remotes.Event("PartyAction").OnServerEvent:Connect(function(player: Player, action: unknown)
+		if action ~= "ReturnToDepot" or not twoPlaces or not allowDepot(player) then
+			return
+		end
+		if state == "Running" and table.find(riders, player) then
+			return
+		end
+		sendToDepot(player)
+	end)
+	TeleportService.TeleportInitFailed:Connect(function(player: Player, _result, message: string)
+		if leaving[player] then
+			warn(`[RoundService] {player.Name} не улетел в депо: {message}`)
+			leaving[player] = nil
+			local data = registry.DataService
+			if data and data.ResumeAfterTeleportFailure then
+				data:ResumeAfterTeleportFailure(player)
+			end
+			notify:FireClient(player, "notify.teleport_failed", "Bad")
+		end
+	end)
 
 	local allowReady = RateLimit.new(READY_RATE)
 	Remotes.Event("LobbyReady").OnServerEvent:Connect(function(player: Player, isReady: unknown)
