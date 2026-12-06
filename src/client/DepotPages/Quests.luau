@@ -58,7 +58,7 @@ function Page.mount(body: Frame)
 		end
 	end
 
-	for index, period in Quests.Periods do
+	for index, period: Quests.Period in Quests.Periods do
 		local button = Style.button(body, Strings.get(`quests.tab.{period}`))
 		button.Name = period
 		button.Position = UDim2.fromScale((index - 1) / 2, 0)

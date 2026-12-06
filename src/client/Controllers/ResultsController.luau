@@ -87,8 +87,8 @@ end
 
 local function metric(parent: Frame, name: string, caption: string, x: number, y: number): TextLabel
 	local tile = Instance.new("Frame")
-	tile.Position = UDim2.fromScale(x, y)
-	tile.Size = UDim2.fromScale(0.43, 0.15)
+	tile.Position = UDim2.new(x, 0, 0, y)
+	tile.Size = UDim2.new(0.43, 0, 0, 48)
 	tile.BackgroundColor3 = TILE
 	tile.BorderSizePixel = 0
 	roundCorners(tile)
@@ -133,31 +133,51 @@ function ResultsController:Start()
 	panel.BorderSizePixel = 0
 	roundCorners(panel)
 	constrain(panel, Vector2.zero, Vector2.new(490, 378))
-	local aspect = Instance.new("UIAspectRatioConstraint")
-	aspect.AspectRatio = 1.3
-	aspect.AspectType = Enum.AspectType.FitWithinMaxSize
-	aspect.Parent = panel
 	panel.Parent = backdrop
 
-	local title = label(panel, "Outcome", UDim2.fromScale(0.06, 0.07), UDim2.fromScale(0.88, 0.15), 33)
-	local rating = label(panel, "NightStars", UDim2.fromScale(0.06, 0.16), UDim2.fromScale(0.88, 0.11), 24)
+	local body = Instance.new("ScrollingFrame")
+	body.Name = "Details"
+	body.Position = UDim2.fromOffset(0, 4)
+	body.Size = UDim2.new(1, 0, 1, -64)
+	body.BackgroundTransparency = 1
+	body.BorderSizePixel = 0
+	body.CanvasSize = UDim2.fromScale(0, 0)
+	body.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	body.ScrollingDirection = Enum.ScrollingDirection.Y
+	body.ScrollBarThickness = 4
+	body.Parent = panel
+	local stack = Instance.new("UIListLayout")
+	stack.SortOrder = Enum.SortOrder.LayoutOrder
+	stack.Padding = UDim.new(0, 4)
+	stack.Parent = body
+	local title = label(body, "Outcome", UDim2.fromScale(0, 0), UDim2.new(1, -8, 0, 30), 29)
+	local rating = label(body, "NightStars", UDim2.fromScale(0, 0), UDim2.new(1, -8, 0, 22), 21)
+	rating.LayoutOrder = 1
 	rating.TextColor3 = AMBER
-	local earnings = metric(panel, "TripEarnings", Strings.get("results.earnings"), 0.06, 0.25)
-	local caught = metric(panel, "Caught", Strings.get("results.caught"), 0.51, 0.25)
-	local mistakes = metric(panel, "Mistakes", Strings.get("results.mistakes"), 0.06, 0.41)
-	local stops = metric(panel, "StopsReached", Strings.get("results.stops"), 0.51, 0.41)
-	local unlock = label(panel, "NightUnlocked", UDim2.fromScale(0.06, 0.565), UDim2.fromScale(0.88, 0.052), 18)
+	local metrics = Instance.new("Frame")
+	metrics.LayoutOrder = 2
+	metrics.Size = UDim2.new(1, 0, 0, 100)
+	metrics.BackgroundTransparency = 1
+	metrics.Parent = body
+	local earnings = metric(metrics, "TripEarnings", Strings.get("results.earnings"), 0.06, 0)
+	local caught = metric(metrics, "Caught", Strings.get("results.caught"), 0.51, 0)
+	local mistakes = metric(metrics, "Mistakes", Strings.get("results.mistakes"), 0.06, 52)
+	local stops = metric(metrics, "StopsReached", Strings.get("results.stops"), 0.51, 52)
+	local unlock = label(body, "NightUnlocked", UDim2.fromScale(0, 0), UDim2.new(1, -12, 0, 20), 17)
+	unlock.LayoutOrder = 3
 	unlock.TextColor3 = AMBER
-	local quests = label(panel, "QuestProgress", UDim2.fromScale(0.06, 0.62), UDim2.fromScale(0.88, 0.11), 16)
-	local badges = label(panel, "NewBadges", UDim2.fromScale(0.06, 0.73), UDim2.fromScale(0.88, 0.1), 16)
-	for _, line in { quests, badges } do
+	local quests = label(body, "QuestProgress", UDim2.fromScale(0, 0), UDim2.new(1, -14, 0, 0), 16)
+	local badges = label(body, "NewBadges", UDim2.fromScale(0, 0), UDim2.new(1, -14, 0, 0), 16)
+	for index, line in { quests, badges } do
+		line.LayoutOrder = 3 + index
+		line.TextScaled = false
+		line.TextSize = 14
+		line.AutomaticSize = Enum.AutomaticSize.Y
 		line.TextWrapped = true
 		line.TextTruncate = Enum.TextTruncate.None
 		line.TextColor3 = ArtUI.MutedText
-		local limit = line:FindFirstChildOfClass("UITextSizeConstraint")
-		if limit then limit.MinTextSize = 11 end
 	end
-	local depot = button(panel, "ReturnToDepot", Strings.get("results.depot"), UDim2.fromScale(0.06, 0.99), UDim2.fromScale(0.88, 0.15))
+	local depot = button(panel, "ReturnToDepot", Strings.get("results.depot"), UDim2.new(0.06, 0, 1, -6), UDim2.new(0.88, 0, 0, 48))
 	depot.AnchorPoint = Vector2.new(0, 1)
 	constrain(depot, Vector2.new(0, 48), Vector2.new(math.huge, math.huge))
 
@@ -196,6 +216,7 @@ function ResultsController:Start()
 		task.spawn(function()
 			while #pending > 0 do
 				local entry = table.remove(pending, 1)
+				if not entry then break end
 				center.Text, center.TextColor3, center.Visible = entry.Text, entry.Color, true
 				task.wait(TOAST_DURATION)
 			end
@@ -247,6 +268,7 @@ function ResultsController:Start()
 		unlock.Text = if before and nextNight and before < nextNight and type(value) == "number" and value >= nextNight
 			then Strings.get("night.unlocked", { number = nextNight })
 			else ""
+		unlock.Visible = unlock.Text ~= ""
 	end
 	localPlayer:GetAttributeChangedSignal("UnlockedNight"):Connect(showUnlock)
 
@@ -319,6 +341,7 @@ function ResultsController:Start()
 				end
 			end)
 		end
+		body.CanvasPosition = Vector2.zero
 		results.Enabled = true
 		quests.Text = Strings.get("meta.loading")
 		renderBadges()

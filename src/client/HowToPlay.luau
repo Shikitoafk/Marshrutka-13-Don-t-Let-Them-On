@@ -1,6 +1,7 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local UI = require(Shared:WaitForChild("ArtConfig")).UI
 local Strings = require(Shared:WaitForChild("Strings"))
@@ -22,23 +23,22 @@ local function corners(element: GuiObject)
 	corner.Parent = element
 end
 
-local function textStyle(element: TextLabel | TextButton, font: Enum.Font, maxSize: number)
-	element.TextColor3 = UI.Text
-	element.Font = font
-	element.TextScaled = true
-	element.TextWrapped = true
+local function limitText(element: GuiObject, maxSize: number)
 	local limit = Instance.new("UITextSizeConstraint")
 	limit.MinTextSize = 12
 	limit.MaxTextSize = maxSize
 	limit.Parent = element
 end
 
-local function label(parent: Frame, name: string, font: Enum.Font, size: number): TextLabel
+local function label(parent: GuiObject, name: string, font: Enum.Font, size: number): TextLabel
 	local element = Instance.new("TextLabel")
 	element.Name = name
 	element.BackgroundTransparency = 1
 	element.TextXAlignment = Enum.TextXAlignment.Left
-	textStyle(element, font, size)
+	element.TextColor3 = UI.Text
+	element.Font = font
+	element.TextScaled, element.TextWrapped = true, true
+	limitText(element, size)
 	element.Parent = parent
 	return element
 end
@@ -51,7 +51,10 @@ local function button(parent: Frame, name: string, x: number, width: number): Te
 	element.Size = UDim2.new(width, 0, 0, UI.MinTouchSize.Y)
 	element.BorderSizePixel = 0
 	element.BackgroundColor3 = UI.Surface
-	textStyle(element, UI.HeadingFont, 19)
+	element.TextColor3 = UI.Text
+	element.Font = UI.HeadingFont
+	element.TextScaled, element.TextWrapped = true, true
+	limitText(element, 19)
 	corners(element)
 	element.Parent = parent
 	return element
@@ -102,8 +105,25 @@ function HowToPlay.mount(screen: ScreenGui, lobby: Frame): (() -> (), () -> ())
 	photo.Parent = panel
 	local title = label(panel, "CardTitle", UI.HeadingFont, 27)
 	title.TextColor3 = UI.Primary
-	local body = label(panel, "CardText", UI.BodyFont, 18)
+	local copy = Instance.new("ScrollingFrame")
+	copy.BackgroundTransparency = 1
+	copy.BorderSizePixel = 0
+	copy.CanvasSize = UDim2.fromScale(0, 0)
+	copy.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	copy.ScrollingDirection = Enum.ScrollingDirection.Y
+	copy.ScrollBarThickness = 4
+	copy.Parent = panel
+	local body = label(copy, "CardText", UI.BodyFont, 18)
+	body.Size = UDim2.new(1, -8, 0, 0)
+	body.TextScaled = false
+	body.TextSize = 16
 	body.TextYAlignment = Enum.TextYAlignment.Top
+	local function sizeCopy()
+		local width = math.max(copy.AbsoluteSize.X - 8, 1)
+		local bounds = TextService:GetTextSize(body.Text, body.TextSize, body.Font, Vector2.new(width, math.huge))
+		body.Size = UDim2.new(1, -8, 0, math.ceil(bounds.Y) + 4)
+	end
+	copy:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeCopy)
 
 	local close = button(panel, "CloseTutorial", 0.045, 0.27)
 	local back = button(panel, "PreviousCard", 0.36, 0.26)
@@ -116,8 +136,8 @@ function HowToPlay.mount(screen: ScreenGui, lobby: Frame): (() -> (), () -> ())
 		photo.Size = if wide then UDim2.new(0.51, 0, 0.79, -60) else UDim2.fromScale(0.91, 0.34)
 		title.Position = UDim2.fromScale(if wide then 0.59 else 0.045, if wide then 0.17 else 0.52)
 		title.Size = UDim2.fromScale(if wide then 0.365 else 0.91, if wide then 0.23 else 0.12)
-		body.Position = UDim2.fromScale(if wide then 0.59 else 0.045, if wide then 0.42 else 0.65)
-		body.Size = UDim2.new(if wide then 0.365 else 0.91, 0, if wide then 0.53 else 0.30, -54)
+		copy.Position = UDim2.fromScale(if wide then 0.59 else 0.045, if wide then 0.41 else 0.64)
+		copy.Size = UDim2.new(if wide then 0.365 else 0.91, 0, if wide then 0.54 else 0.31, -54)
 	end
 	panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
 	layout()
@@ -130,6 +150,8 @@ function HowToPlay.mount(screen: ScreenGui, lobby: Frame): (() -> (), () -> ())
 		photo.Image = card.Image
 		title.Text = Strings.get(`tutorial.{card.Key}.title`)
 		body.Text = Strings.get(`tutorial.{card.Key}.body`)
+		sizeCopy()
+		copy.CanvasPosition = Vector2.zero
 		back.Visible = index > 1
 		back.Text = Strings.get("tutorial.back")
 		close.Text = Strings.get("ui.close")

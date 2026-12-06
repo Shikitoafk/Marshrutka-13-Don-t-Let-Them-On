@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Strings = require(Shared:WaitForChild("Strings"))
@@ -28,12 +29,16 @@ function DispatcherController:Start()
 	screen.AutoLocalize = false
 	screen.ResetOnSpawn = false
 	screen.DisplayOrder = 2
+	screen.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	screen.Enabled = false
 	screen.Parent = player:WaitForChild("PlayerGui")
 	local panel = Instance.new("Frame")
 	panel.AnchorPoint = Vector2.new(0.5, 1)
-	panel.Position = UDim2.fromScale(0.5, 0.94)
-	panel.Size = UDim2.new(0.56, 0, 0, 60)
+	panel.Position = UDim2.new(0.5, 0, 0.96, -80)
+	panel.Size = UDim2.new(0.76, 0, 0, 64)
+	local limit = Instance.new("UISizeConstraint")
+	limit.MaxSize = Vector2.new(490, math.huge)
+	limit.Parent = panel
 	panel.BackgroundColor3 = UI.Panel
 	panel.BorderSizePixel = 0
 	panel.Parent = screen
@@ -65,7 +70,12 @@ function DispatcherController:Start()
 	local function render()
 		local current = STEPS[step]
 		screen.Enabled = started and running and conductor and not ghost and current ~= nil
-		if screen.Enabled then label.Text = Strings.get(`dispatcher.{current}`) else cancelFreeze() end
+		if screen.Enabled then
+			local suffix = if UserInputService.TouchEnabled and (current == "ticket" or current == "eject") then ".touch" else ""
+			label.Text = Strings.get(`dispatcher.{current}{suffix}`)
+		else
+			cancelFreeze()
+		end
 	end
 	local function checkStart()
 		if not used and running and conductor and not ghost and night == 1 and player:GetAttribute("ShowDispatcher") == true then

@@ -46,7 +46,23 @@ function DepotPages.mount(screen: ScreenGui, lobby: Frame): ((string?) -> (), ()
 
 	local current: Frame? = nil
 	local navigation: { TextButton } = {}
-	local pagesY = 8 + touch + 8 + (if #PAGES > 1 then touch + 8 else 0)
+	local pagesY = 8 + touch + 8
+	local function layout()
+		local compact = panel.AbsoluteSize.X >= 400 and panel.AbsoluteSize.Y < 360
+		heading.Visible = not compact
+		pagesY = 8 + touch + 8 + (if compact or #PAGES == 1 then 0 else touch + 8)
+		for i, button in navigation do
+			local share = 1 / (if compact then #PAGES + 1 else #PAGES)
+			button.Size = UDim2.new(share, -8, 0, touch)
+			button.Position = UDim2.new((i - 1) * share, 6, 0, if compact then 8 else 8 + touch + 8)
+		end
+		close.Size = if compact then UDim2.new(1 / (#PAGES + 1), -12, 0, touch) else UDim2.fromOffset(108, touch)
+		local body = current
+		if body then
+			body.Position = UDim2.fromOffset(12, pagesY)
+			body.Size = UDim2.new(1, -24, 1, -(pagesY + 10))
+		end
+	end
 	local function show(index: number)
 		if current then current:Destroy() end
 		local page = PAGES[index]
@@ -58,22 +74,22 @@ function DepotPages.mount(screen: ScreenGui, lobby: Frame): ((string?) -> (), ()
 		local body = Instance.new("Frame")
 		body.Name = page.Id
 		body.BackgroundTransparency = 1
-		body.Position = UDim2.fromOffset(12, pagesY)
-		body.Size = UDim2.new(1, -24, 1, -(pagesY + 10))
 		body.Parent = panel
 		current = body
+		layout()
 		page.mount(body)
 	end
 	if #PAGES > 1 then
 		for index, page in PAGES do
 			local button = Style.button(panel, Strings.get(page.Title))
 			button.Name = page.Id .. "Tab"
-			button.Size = UDim2.new(1 / #PAGES, -8, 0, touch)
-			button.Position = UDim2.new((index - 1) / #PAGES, 6, 0, 8 + touch + 8)
 			button.Activated:Connect(function() show(index) end)
 			table.insert(navigation, button)
 		end
 	end
+
+	panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+	layout()
 
 	local function open(pageId: string?)
 		if not lobby.Visible then return end
