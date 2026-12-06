@@ -281,7 +281,28 @@ function RoundService:Start()
 	-- L01: место-игра на приватном сервере компании — ночь и состав из TeleportData, ждём всех и сразу в рейс; после
 	-- итогов прежние Lobby/«Готов» = «Ещё рейс». PLACE_IDS = 0 или Studio — всё как раньше, в одном месте.
 	local places = Config.PLACE_IDS
-	local twoPlaces = places.Lobby ~= 0 and places.Game ~= 0 and not RunService:IsStudio()
+	local singlePlaceReason: string? = nil
+	if RunService:IsStudio() then
+		singlePlaceReason = "Studio"
+	elseif places.Lobby <= 0 or places.Game <= 0 then
+		singlePlaceReason = `PLACE_IDS не заданы (Lobby={places.Lobby}, Game={places.Game})`
+	elseif places.Lobby == places.Game then
+		singlePlaceReason = `PLACE_IDS.Lobby и PLACE_IDS.Game совпадают ({places.Lobby})`
+	elseif places.Lobby == game.PlaceId then
+		singlePlaceReason = `текущее место и есть лобби (PlaceId={game.PlaceId})`
+	elseif game.PlaceId ~= places.Game then
+		singlePlaceReason = `текущее место ({game.PlaceId}) не совпадает с PLACE_IDS.Game ({places.Game})`
+	end
+	local twoPlaces = singlePlaceReason == nil
+	if singlePlaceReason then
+		if RunService:IsStudio() then
+			log(`режим одного места: {singlePlaceReason}`)
+		else
+			warn(`[RoundService] Режим одного места (без телепорта в лобби): {singlePlaceReason}`)
+		end
+	else
+		print(`[RoundService] Режим двух мест: PlaceId={game.PlaceId}, Lobby={places.Lobby}, PrivateServer={game.PrivateServerId ~= ""}`)
+	end
 	local arrived = false
 	local leaving: { [Player]: true } = {}
 	Players.PlayerRemoving:Connect(function(player)
@@ -291,6 +312,10 @@ function RoundService:Start()
 	-- L01b: в депо — профиль сохраняем и отпускаем до TeleportAsync (иначе в депо он ещё занят этим сервером);
 	-- не вышло — игрок остаётся здесь со своим профилем.
 	local function sendToDepot(player: Player)
+		if not twoPlaces or places.Lobby <= 0 or places.Lobby == game.PlaceId then
+			warn(`[RoundService] Отмена телепорта {player.Name} в лобби: небезопасная цель (Lobby={places.Lobby}, PlaceId={game.PlaceId})`)
+			return
+		end
 		if leaving[player] then
 			return
 		end
@@ -320,11 +345,13 @@ function RoundService:Start()
 		if not twoPlaces then
 			return
 		end
+		local joinData = player:GetJoinData()
 		if game.PrivateServerId == "" then
+			print(`[RoundService] {player.Name} на публичном сервере игры (PlaceId={game.PlaceId}, SourcePlaceId={tostring(joinData.SourcePlaceId)}) — отправляем в лобби ({places.Lobby})`)
 			task.spawn(sendToDepot, player) -- публичный сервер игры: в депо
 			return
 		end
-		local data: any = player:GetJoinData().TeleportData -- приходит от клиента-телепорта: каждое поле проверяем ниже
+		local data: any = joinData.TeleportData -- приходит от клиента-телепорта: каждое поле проверяем ниже
 		if arrived or type(data) ~= "table" or type(data.Night) ~= "number" or type(data.Host) ~= "number" or type(data.Members) ~= "table" then
 			return
 		end

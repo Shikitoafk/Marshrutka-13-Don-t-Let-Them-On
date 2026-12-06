@@ -111,8 +111,16 @@ end
 
 local function teleport(party: Party, token: number)
 	local placeId = Config.PLACE_IDS.Game
-	if placeId == 0 or RunService:IsStudio() then
-		log(`маршрутка {party.bus}: телепорт только в опубликованной игре (PLACE_IDS.Game = {placeId})`)
+	if placeId <= 0 or placeId == game.PlaceId or RunService:IsStudio() then
+		local reason = if RunService:IsStudio()
+			then "Studio"
+			elseif placeId <= 0 then `PLACE_IDS.Game={placeId}`
+			else `PLACE_IDS.Game совпадает с текущим PlaceId ({game.PlaceId})`
+		if RunService:IsStudio() then
+			log(`маршрутка {party.bus}: телепорт отключён ({reason})`)
+		else
+			warn(`[PartyService] Маршрутка {party.bus}: телепорт отключён ({reason})`)
+		end
 		party.startsAt = nil
 		broadcast(party.bus)
 		return
