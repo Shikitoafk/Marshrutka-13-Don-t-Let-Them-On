@@ -34,9 +34,12 @@ function DispatcherController:Start()
 	screen.Parent = player:WaitForChild("PlayerGui")
 	local panel = Instance.new("Frame")
 	panel.AnchorPoint = Vector2.new(0.5, 1)
-	panel.Position = UDim2.new(0.5, 0, 0.96, -80)
 	local function layout()
-		local compact = UserInputService.TouchEnabled and screen.AbsoluteSize.X > screen.AbsoluteSize.Y
+		local size = screen.AbsoluteSize
+		local compact = UserInputService.TouchEnabled and size.X > size.Y
+		-- Reserve the toast height and a gap below the radio.
+		local toastHeight = math.clamp(size.Y * 0.13, 48, 72)
+		panel.Position = UDim2.new(0.5, 0, 0.96, -toastHeight - 10)
 		panel.Size = UDim2.new(if compact then 0.50 else 0.76, 0, 0, 64)
 	end
 	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
