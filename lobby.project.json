@@ -39,6 +39,7 @@
           },
           "Controllers": {
             "$className": "Folder",
+            "StoryPapers": { "$path": "src/client/Art/StoryPapers.luau" },
             "LobbyController": { "$path": "src/client/Controllers/LobbyController.luau" },
             "ShopController": { "$path": "src/client/Controllers/ShopController.luau" },
             "SettingsController": { "$path": "src/client/Controllers/SettingsController.luau" },
