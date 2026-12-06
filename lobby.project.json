@@ -18,7 +18,11 @@
           "MonetizationService": { "$path": "src/server/Services/MonetizationService.luau" },
           "AnalyticsService": { "$path": "src/server/Services/AnalyticsService.luau" },
           "PartyService": { "$path": "src/lobby/server/PartyService.luau" },
-          "DepotGreybox": { "$path": "src/lobby/server/DepotGreybox.luau" }
+          "DepotGreybox": { "$path": "src/lobby/server/DepotGreybox.luau" },
+          "DepotArt": {
+            "$path": "src/server/Art/Depot",
+            "GazelleV2": { "$path": "assets/models/GazelleV2.rbxm" }
+          }
         }
       }
     },
@@ -34,7 +38,7 @@
           "DepotPages": { "$path": "src/client/DepotPages" },
           "Art": {
             "$className": "Folder",
-            "Lighting": { "$path": "src/client/Art/Lighting.luau" }
+            "Lighting": { "$path": "src/client/Art/DepotLighting.luau" }
           },
           "Controllers": {
             "$className": "Folder",
