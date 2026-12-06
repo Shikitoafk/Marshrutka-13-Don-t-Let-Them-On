@@ -99,34 +99,78 @@ local function leave(player: Player)
 	broadcast(party.bus)
 end
 
-local function teleport(party: Party)
+-- L01b: вернуть профили тем, кто остался на этом сервере (отмена или ошибка телепорта).
+local function resume(players: { Player })
+	local data = registry.DataService
+	if data and data.ResumeAfterTeleportFailure then
+		for _, player in players do
+			data:ResumeAfterTeleportFailure(player)
+		end
+	end
+end
+
+local function teleport(party: Party, token: number)
 	local placeId = Config.PLACE_IDS.Game
-	local members = table.clone(party.members)
 	if placeId == 0 or RunService:IsStudio() then
 		log(`маршрутка {party.bus}: телепорт только в опубликованной игре (PLACE_IDS.Game = {placeId})`)
 		party.startsAt = nil
 		broadcast(party.bus)
 		return
 	end
-	local ok, result = pcall(function()
-		local code = TeleportService:ReserveServer(placeId)
-		local options = Instance.new("TeleportOptions")
-		options.ReservedServerAccessCode = code
-		local ids = {}
-		for _, member in members do
-			table.insert(ids, member.UserId)
+	local function fail(released: { Player }, why: string)
+		warn(`[PartyService] Телепорт маршрутки {party.bus} не удался: {why}`)
+		resume(released)
+		if party.token == token then
+			party.startsAt = nil
 		end
-		-- Игра этим данным не верит: ночь перепроверит по профилю хозяина, Members — только чтобы подождать всех
-		options:SetTeleportData({ Night = party.night, Host = members[1].UserId, Members = ids })
-		return TeleportService:TeleportAsync(placeId, members, options)
-	end)
-	if not ok then
-		warn(`[PartyService] Телепорт маршрутки {party.bus} не удался: {result}`)
-		party.startsAt = nil
-		for _, member in members do
+		for _, member in party.members do
 			notify(member, "notify.teleport_failed", "Bad")
 		end
 		broadcast(party.bus)
+	end
+	local reserved, code = pcall(TeleportService.ReserveServer, TeleportService, placeId)
+	if not reserved then
+		fail({}, tostring(code))
+		return
+	end
+	-- Профиль каждого сохраняем и отпускаем до TeleportAsync, иначе в игре он ещё занят этим сервером.
+	-- Не вышло хоть у одного — едут все или никто: остальным профили возвращаем.
+	local data = registry.DataService
+	local released: { Player } = {}
+	for _, member in table.clone(party.members) do
+		table.insert(released, member)
+		if data and data.SaveAndReleaseForTeleport then
+			local ok, saved = pcall(data.SaveAndReleaseForTeleport, data, member)
+			if not (ok and saved) then
+				fail(released, `профиль {member.Name} не сохранился ({if ok then "false" else saved})`)
+				return
+			end
+		end
+	end
+	if party.token ~= token then
+		resume(released) -- пока сохраняли, хозяин отменил или все вышли
+		return
+	end
+	local members: { Player } = {}
+	local ids: { number } = {}
+	for _, member in released do
+		if partyOf[member] == party and member.Parent then
+			table.insert(members, member)
+			table.insert(ids, member.UserId)
+		else
+			resume({ member }) -- вышел из компании, пока сохраняли
+		end
+	end
+	if #members == 0 then
+		return
+	end
+	local options = Instance.new("TeleportOptions")
+	options.ReservedServerAccessCode = code
+	-- Игра этим данным не верит: ночь перепроверит по профилю хозяина, Members — только чтобы подождать всех
+	options:SetTeleportData({ Night = party.night, Host = members[1].UserId, Members = ids })
+	local ok, err = pcall(TeleportService.TeleportAsync, TeleportService, placeId, members, options)
+	if not ok then
+		fail(members, tostring(err))
 	end
 end
 
@@ -137,6 +181,9 @@ local function board(player: Player, index: number)
 	local party = parties[index]
 	if party then
 		local host = party.members[1]
+		if party.startsAt and Workspace:GetServerTimeNow() >= party.startsAt then
+			return -- уже отправляется: профили компании сохраняются
+		end
 		if #party.members >= Config.MAX_PLAYERS_PER_BUS then
 			notify(player, "notify.party_full", "Warn")
 			return
@@ -215,7 +262,7 @@ function PartyService:Start()
 			end
 			task.delay(Config.PARTY_COUNTDOWN, function()
 				if party.token == token and party.startsAt and #party.members > 0 then
-					teleport(party)
+					teleport(party, token)
 				end
 			end)
 		elseif action == "Cancel" and party.startsAt then
@@ -241,6 +288,7 @@ function PartyService:Start()
 
 	TeleportService.TeleportInitFailed:Connect(function(player: Player, _result, message: string)
 		warn(`[PartyService] {player.Name} не улетел: {message}`)
+		resume({ player })
 		local party = partyOf[player]
 		if party then
 			party.startsAt = nil
