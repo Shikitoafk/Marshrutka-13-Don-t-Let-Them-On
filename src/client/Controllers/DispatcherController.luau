@@ -35,7 +35,12 @@ function DispatcherController:Start()
 	local panel = Instance.new("Frame")
 	panel.AnchorPoint = Vector2.new(0.5, 1)
 	panel.Position = UDim2.new(0.5, 0, 0.96, -80)
-	panel.Size = UDim2.new(0.76, 0, 0, 64)
+	local function layout()
+		local compact = UserInputService.TouchEnabled and screen.AbsoluteSize.X > screen.AbsoluteSize.Y
+		panel.Size = UDim2.new(if compact then 0.50 else 0.76, 0, 0, 64)
+	end
+	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+	layout()
 	local limit = Instance.new("UISizeConstraint")
 	limit.MaxSize = Vector2.new(490, math.huge)
 	limit.Parent = panel
