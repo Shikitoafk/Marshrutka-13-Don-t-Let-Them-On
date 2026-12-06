@@ -4,7 +4,7 @@ local CollectionService = game:GetService("CollectionService")
 local BusCabin = {}
 
 local LINING = Color3.fromRGB(151, 148, 141)
-local ENAMEL = Color3.fromRGB(188, 138, 58)
+local ENAMEL = Color3.fromRGB(228, 182, 89)
 local GRAPHITE = Color3.fromRGB(61, 55, 46)
 local CLOTH = Color3.fromRGB(117, 38, 48)
 local HEM = Color3.fromRGB(182, 107, 64)

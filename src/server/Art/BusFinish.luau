@@ -77,7 +77,7 @@ function BusFinish.prepare(bus: Model, root: BasePart, body: Instance, art: Mode
 		local lower = height * 0.43
 		panel("DoorKickPanel", door, Vector3.new(depth, lower, width), door.CFrame * CFrame.new(0, (lower - height) / 2, 0), GRAPHITE, Enum.Material.SmoothPlastic)
 		local glass = panel("DoorWindow", door, Vector3.new(depth * 0.68, height - lower, width), door.CFrame * CFrame.new(0, lower / 2, 0), GLASS, Enum.Material.SmoothPlastic)
-		glass.Transparency = 0.72
+		glass.Transparency = 0.88
 		for _, edge in { -1, 1 } do
 			panel("DoorWindowFrame", door, Vector3.new(depth + 0.05, height - lower, 0.16), door.CFrame * CFrame.new(0, lower / 2, edge * (width / 2 - 0.08)), GRAPHITE, Enum.Material.SmoothPlastic)
 		end
