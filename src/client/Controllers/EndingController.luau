@@ -1,8 +1,10 @@
 --!strict
 -- Финал 5-й ночи (V10). На «Конечной» последней ночи сервер шлёт RunEnded с summary.Ending = "Good" | "Bad":
--- Good (≥ 2★): туман редеет, над остановкой рассвет, свет в салоне ровный, водитель снимает фуражку — «Смена окончена».
+-- Good (≥ 2★): туман редеет, над остановкой рассвет, свет в салоне ровный, водитель снимает фуражку — «Смена окончена.
+-- Ты первый, кто продержался неделю» (S01).
 -- Bad (1★): маршрутка не останавливается и уезжает в туман, свет гаснет, силуэт водителя медленно поворачивает голову
--- назад — «Маршрут 13 не заканчивается»; дальше депо ночи 1 (выбор ночи сбросил сервер).
+-- назад — «Маршрут 13 не заканчивается»; потом депо: новый новичок читает листок правил — твоим почерком и с твоей
+-- подписью (S01); дальше депо ночи 1 (выбор ночи сбросил сервер).
 -- Через RESULTS_SCREEN_TIME сервер вернёт всех в депо и перенесёт автобус, поэтому снимаем на своей копии автобуса,
 -- а настоящий автобус и персонажей на это время прячем. Экраны и камеру забираем и возвращаем, как в IntroController (T21).
 
@@ -13,6 +15,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Nights = require(Shared:WaitForChild("Nights"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Strings = require(Shared:WaitForChild("Strings"))
 
@@ -26,10 +29,19 @@ local EYES = Color3.fromRGB(255, 60, 40)
 local DAWN_FOG = Color3.fromRGB(196, 168, 150)
 local DAWN_AMBIENT = Color3.fromRGB(118, 108, 104)
 local DAWN_OUTDOOR = Color3.fromRGB(172, 150, 134) -- тёплая земля на рассвете
+local PAPER = Color3.fromRGB(243, 234, 214)
+local OWN_INK = Color3.fromRGB(23, 61, 112) -- «твой» почерк — как на листке правил CX (RulesController)
+local OWN_FONT = Enum.Font.SourceSansItalic
 
 local localPlayer = Players.LocalPlayer
 local playing = false
 local stopEnding: (() -> ())? = nil
+
+-- Ключ ещё не добавлен в Strings (файл CX) — показываем запасной текст.
+local function text(key: string, fallback: string): string
+	local value = Strings.get(key)
+	return if value == key then fallback else value
+end
 
 
 local function play(ending: string)
@@ -181,7 +193,9 @@ local function play(ending: string)
 	subtitle.Size = UDim2.fromScale(0.8, 0.07)
 	subtitle.Font = Enum.Font.GothamMedium
 	subtitle.TextColor3 = Color3.fromRGB(235, 228, 214)
-	subtitle.Text = Strings.get(key .. ".sub")
+	subtitle.Text = if ending == "Good"
+		then text("ending.good.week", "You're the first to last a whole week.")
+		else Strings.get(key .. ".sub")
 	subtitle.Parent = screen
 	screen.Parent = playerGui
 
@@ -378,6 +392,70 @@ local function play(ending: string)
 		-- 3. «Маршрут 13 не заканчивается».
 		showText()
 		hold(3, "title")
+		-- 4. Депо: новый новичок читает листок правил (глазами новичка). Почерк и подпись — твои.
+		tween(fade, 0.8, { BackgroundTransparency = 0 }) -- чёрный фон под листком так и остаётся
+		task.wait(0.8)
+		title.Visible, subtitle.Visible = false, false
+		local depot = Instance.new("CanvasGroup")
+		depot.Name = "RulesInYourHand"
+		depot.Size = UDim2.fromScale(1, 1)
+		depot.BackgroundTransparency = 1
+		depot.GroupTransparency = 1
+		depot.ZIndex = 3
+		depot.Parent = screen
+		local function write(parent: GuiObject, value: string, position: UDim2, labelSize: UDim2, maxSize: number): TextLabel
+			local label = Instance.new("TextLabel")
+			label.Position, label.Size = position, labelSize
+			label.BackgroundTransparency = 1
+			label.Font, label.TextColor3 = OWN_FONT, OWN_INK
+			label.TextScaled, label.TextWrapped = true, true
+			label.TextXAlignment = Enum.TextXAlignment.Left
+			label.Text = value
+			label.Parent = parent
+			local limit = Instance.new("UITextSizeConstraint")
+			limit.MaxTextSize = maxSize
+			limit.Parent = label
+			return label
+		end
+		local function narrate(value: string, y: number, color: Color3): TextLabel
+			local label = write(depot, value, UDim2.fromScale(0.1, y), UDim2.fromScale(0.8, 0.07), 34)
+			label.Font, label.TextColor3 = Enum.Font.GothamMedium, color
+			label.TextXAlignment = Enum.TextXAlignment.Center
+			return label
+		end
+		narrate(text("ending.bad.depot", "Depot. A new conductor is reading the rules…"), 0.03, Color3.fromRGB(235, 228, 214))
+		local paper = Instance.new("Frame")
+		paper.AnchorPoint = Vector2.new(0.5, 0.5)
+		paper.Position = UDim2.fromScale(0.5, 0.52)
+		paper.Size = UDim2.fromScale(0.5, 0.74)
+		paper.BackgroundColor3 = PAPER
+		paper.BorderSizePixel = 0
+		paper.Rotation = 2
+		paper.Parent = depot
+		local ratio = Instance.new("UIAspectRatioConstraint")
+		ratio.AspectRatio = 0.75
+		ratio.Parent = paper
+		write(paper, Strings.get("rules.title"), UDim2.fromScale(0.08, 0.04), UDim2.fromScale(0.84, 0.1), 40)
+		local rules = Nights[#Nights].Rules -- правила последней ночи: их и оставил после себя
+		local step = 0.66 / math.max(#rules, 1)
+		for i, rule in rules do
+			write(paper, `{i}. {Strings.get(rule)}`, UDim2.fromScale(0.08, 0.16 + (i - 1) * step), UDim2.fromScale(0.84, step * 0.9), 22)
+		end
+		local signature = write(paper, `— {localPlayer.DisplayName}`, UDim2.fromScale(0.4, 0.85), UDim2.fromScale(0.52, 0.09), 30)
+		signature.TextXAlignment = Enum.TextXAlignment.Right
+		signature.MaxVisibleGraphemes = 0
+		local yours = narrate(text("ending.bad.yours", "…written in your hand."), 0.9, BLOOD)
+		yours.TextTransparency = 1
+		tween(depot, 0.8, { GroupTransparency = 0 })
+		hold(3, "rules")
+		for i = 1, utf8.len(signature.Text) or 0 do -- подпись проступает, будто дописывают сейчас
+			signature.MaxVisibleGraphemes = i
+			task.wait(0.08)
+		end
+		signature.MaxVisibleGraphemes = -1
+		task.wait(0.6)
+		tween(yours, 0.8, { TextTransparency = 0 })
+		hold(3, "yours")
 	end
 
 	thread = task.spawn(function()

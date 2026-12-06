@@ -49,7 +49,8 @@
             "ResultsController": { "$path": "src/client/Controllers/ResultsController.luau" },
             "ShopController": { "$path": "src/client/Controllers/ShopController.luau" },
             "SettingsController": { "$path": "src/client/Controllers/SettingsController.luau" },
-            "AtmosphereController": { "$path": "src/client/Controllers/AtmosphereController.luau" }
+            "AtmosphereController": { "$path": "src/client/Controllers/AtmosphereController.luau" },
+            "IntroController": { "$path": "src/client/Controllers/IntroController.luau" }
           }
         }
       }
