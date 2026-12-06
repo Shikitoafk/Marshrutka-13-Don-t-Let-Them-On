@@ -11,6 +11,7 @@ local UI = require(Shared:WaitForChild("ArtConfig")).UI
 
 local DispatcherController = {}
 local STEPS = { "ticket", "light", "mirror", "eject", "freeze" }
+local GREETING_SECONDS = 4
 local action: (string, string?) -> () = function() end
 local blackout: (number) -> () = function() end
 
@@ -70,6 +71,7 @@ function DispatcherController:Start()
 	local night: number? = nil
 	local conductor = false
 	local step = 1
+	local greeting = false
 	local awaitingEject: string? = nil
 	local freeze: RBXScriptConnection? = nil
 	local function cancelFreeze()
@@ -80,14 +82,18 @@ function DispatcherController:Start()
 		screen.Enabled = started and running and conductor and not ghost and current ~= nil
 		if screen.Enabled then
 			local suffix = if UserInputService.TouchEnabled and (current == "ticket" or current == "eject") then ".touch" else ""
-			label.Text = Strings.get(`dispatcher.{current}{suffix}`)
+			label.Text = Strings.get(if current == "ticket" and greeting then "dispatcher.welcome" else `dispatcher.{current}{suffix}`)
 		else
 			cancelFreeze()
 		end
 	end
 	local function checkStart()
 		if not used and running and conductor and not ghost and night == 1 and player:GetAttribute("ShowDispatcher") == true then
-			started, used = true, true
+			started, used, greeting = true, true, true
+			task.delay(GREETING_SECONDS, function()
+				greeting = false
+				render()
+			end)
 			task.spawn(function()
 				pcall(function() Remotes.Function("UpdateSettings"):InvokeServer({ DispatcherSeen = true }) end)
 			end)

@@ -17,7 +17,9 @@ local RulesController = {}
 
 local CARD_TIME = 3
 local PAPER = Color3.fromRGB(229, 212, 171)
-local INK = Color3.fromRGB(46, 35, 28)
+local INK = Color3.fromRGB(49, 48, 67)
+local OWN_INK = Color3.fromRGB(23, 61, 112)
+local NOTEBOOK_LINE = Color3.fromRGB(140, 126, 109)
 local TAPE = Color3.fromRGB(180, 150, 95)
 local AMBER = Color3.fromRGB(246, 198, 110)
 type ChimePlayer = { PlayStopChime: ((any) -> ())? }
@@ -48,15 +50,19 @@ local function label(parent: Instance, text: string, position: UDim2, size: UDim
 	return result
 end
 
-local function makePaper(parent: Instance, position: UDim2, size: UDim2): Frame
+local function makePaper(parent: Instance, position: UDim2, size: UDim2): (Frame, TextLabel)
 	local paper = frame(parent, PAPER, position, size)
-	label(paper, Strings.get("rules.title"), UDim2.fromScale(0.05, 0.04), UDim2.fromScale(0.9, 0.13))
+	paper.Name = "RulesPaper"
+	local margin = frame(paper, Color3.fromRGB(159, 92, 81), UDim2.fromScale(0.055, 0.05), UDim2.new(0, 1, 0.9, 0))
+	margin.BackgroundTransparency = 0.43
+	local title = label(paper, Strings.get("rules.title"), UDim2.fromScale(0.085, 0.04), UDim2.fromScale(0.865, 0.13))
+	title.Name = "RulesTitle"
 	for _, x in { 0.05, 0.81 } do
 		local tape = frame(paper, TAPE, UDim2.fromScale(x, -0.025), UDim2.fromScale(0.14, 0.075))
 		tape.Rotation = if x < 0.5 then -14 else 12
 		tape.BackgroundTransparency = 0.18
 	end
-	return paper
+	return paper, title
 end
 
 local function makeList(parent: Instance, canScroll: boolean): GuiObject
@@ -71,8 +77,9 @@ local function makeList(parent: Instance, canScroll: boolean): GuiObject
 	else
 		list = Instance.new("Frame")
 	end
-	list.Size = UDim2.fromScale(0.9, if canScroll then 0.57 else 0.77)
-	list.Position = UDim2.fromScale(0.05, 0.19)
+	list.Name = "RulesLines"
+	list.Size = if canScroll then UDim2.new(0.86, 0, 0.81, -56) else UDim2.fromScale(0.86, 0.77)
+	list.Position = UDim2.fromScale(0.09, 0.19)
 	list.BackgroundTransparency = 1
 	list.BorderSizePixel = 0
 	list.Parent = parent
@@ -83,7 +90,10 @@ local function makeList(parent: Instance, canScroll: boolean): GuiObject
 	return list
 end
 
-local function renderRules(list: GuiObject, keys: { string })
+local function renderRules(list: GuiObject, keys: { string }, title: TextLabel, ownHand: boolean)
+	local font = if ownHand then Enum.Font.SourceSansItalic else Enum.Font.Kalam
+	local ink = if ownHand then OWN_INK else INK
+	title.Font, title.TextColor3 = font, ink
 	for _, child in list:GetChildren() do
 		if child:IsA("TextLabel") then child:Destroy() end
 	end
@@ -92,10 +102,19 @@ local function renderRules(list: GuiObject, keys: { string })
 		(list :: ScrollingFrame).CanvasPosition = Vector2.zero
 	end
 	for index, key in keys do
-		local height = if scroll then UDim2.new(0.96, 0, 0, 45) else UDim2.fromScale(1, 0.85 / #keys)
-		local line = label(list, Strings.get(key), UDim2.fromScale(0, 0), height)
+		local size = if scroll then UDim2.new(1, -12, 0, 0) else UDim2.fromScale(1, 0.85 / #keys)
+		local line = label(list, Strings.get(key), UDim2.fromScale(0, 0), size)
+		line.Name = `Rule{index}`
 		line.LayoutOrder = index
 		line.TextXAlignment = Enum.TextXAlignment.Left
+		line.Font, line.TextColor3 = font, ink
+		if scroll then
+			line.TextScaled = false
+			line.TextSize = 18
+			line.AutomaticSize = Enum.AutomaticSize.Y
+		end
+		local underline = frame(line, NOTEBOOK_LINE, UDim2.new(0, 0, 1, 2), UDim2.new(1, 0, 0, 1))
+		underline.BackgroundTransparency = 0.55
 	end
 end
 
@@ -145,7 +164,7 @@ function RulesController:Start()
 	shade.Active = true
 	shade.Visible = false
 	modal = shade
-	local paper = makePaper(shade, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.92, 0.88))
+	local paper, paperTitle = makePaper(shade, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.92, 0.88))
 	paper.AnchorPoint = Vector2.new(0.5, 0.5)
 	local paperLimit = Instance.new("UISizeConstraint")
 	paperLimit.MaxSize = Vector2.new(450, 530)
@@ -153,15 +172,19 @@ function RulesController:Start()
 	local list = makeList(paper, true)
 
 	local close = Instance.new("TextButton")
+	close.Name = "Close"
 	close.Text = Strings.get("ui.close")
 	close.BackgroundColor3 = INK
 	close.TextColor3 = PAPER
 	close.Font = Enum.Font.GothamBold
 	close.TextScaled = true
+	local closeText = Instance.new("UITextSizeConstraint")
+	closeText.MaxTextSize = 22
+	closeText.Parent = close
 	close.BorderSizePixel = 0
 	close.AnchorPoint = Vector2.new(0, 1)
-	close.Position = UDim2.fromScale(0.05, 0.97)
-	close.Size = UDim2.fromScale(0.9, 0.16)
+	close.Position = UDim2.new(0.05, 0, 1, -6)
+	close.Size = UDim2.new(0.9, 0, 0, 48)
 	local closeLimit = Instance.new("UISizeConstraint")
 	closeLimit.MinSize = Vector2.new(0, 48)
 	closeLimit.Parent = close
@@ -179,7 +202,7 @@ function RulesController:Start()
 	sheet.AutoLocalize = false
 	sheet.Enabled = false
 	sheet.Parent = playerGui
-	local wallPaper = makePaper(sheet, UDim2.fromScale(0.25, 0.16), UDim2.fromScale(0.5, 0.66))
+	local wallPaper, wallTitle = makePaper(sheet, UDim2.fromScale(0.25, 0.16), UDim2.fromScale(0.5, 0.66))
 	local wallList = makeList(wallPaper, false)
 
 	local sound: Sound? = nil
@@ -208,8 +231,9 @@ function RulesController:Start()
 	end
 
 	local function refresh()
-		renderRules(list, keys)
-		renderRules(wallList, keys)
+		local ownHand = currentNight.Index == #Nights
+		renderRules(list, keys, paperTitle, ownHand)
+		renderRules(wallList, keys, wallTitle, ownHand)
 		updateWall()
 	end
 

@@ -3,13 +3,15 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Entries = require(Shared:WaitForChild("JournalEntries"))
+local Nights = require(Shared:WaitForChild("Nights"))
 local Strings = require(Shared:WaitForChild("Strings"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Art = require(script.Parent.JournalArt)
 local Style = require(script.Parent.Style)
+local StoryNotes = require(script.Parent.StoryNotes)
 local UI = Style.UI
 
-local GROUPS = { "Anomalies", "Events", "Endings" } :: { "Anomalies" | "Events" | "Endings" }
+local GROUPS = { "Anomalies", "Events", "Endings", "Notes" } :: { "Anomalies" | "Events" | "Endings" | "Notes" }
 
 local Journal = { Title = "meta.journal", Id = "Journal" }
 
@@ -22,6 +24,7 @@ function Journal.mount(body: Frame)
 	local tabs: { TextButton } = {}
 	local selected = 1
 	local found: any = nil
+	local bestStars: { [string]: number } = {}
 	local waiting = true
 
 	local function render()
@@ -29,9 +32,6 @@ function Journal.mount(body: Frame)
 			if child:IsA("Frame") then child:Destroy() end
 		end
 		list.CanvasPosition = Vector2.zero
-		local group = GROUPS[selected]
-		local ids = Entries[group]
-		local known = if type(found) == "table" and type(found[group]) == "table" then found[group] else {}
 		for index, button in tabs do
 			button.BackgroundColor3 = if index == selected then UI.Primary else UI.Surface
 			button.TextColor3 = if index == selected then UI.PrimaryText else UI.Text
@@ -40,6 +40,16 @@ function Journal.mount(body: Frame)
 			progress.Text = Strings.get(if waiting then "meta.loading" else "meta.profile_unavailable")
 			return
 		end
+		local group = GROUPS[selected]
+		if group == "Notes" then
+			local endings = found.Endings
+			local hasEnding = type(endings) == "table" and (endings.Good == true or endings.Bad == true)
+			local notes = StoryNotes.render(list, bestStars, hasEnding)
+			progress.Text = Strings.get("journal.progress", { count = notes, total = #Nights })
+			return
+		end
+		local ids = Entries[group]
+		local known = if type(found[group]) == "table" then found[group] else {}
 		local count = 0
 		for index, id in ids do
 			local opened = known[id] == true
@@ -89,7 +99,10 @@ function Journal.mount(body: Frame)
 		local ok, profile = pcall(function() return Remotes.Function("GetProfile"):InvokeServer() end)
 		if not body.Parent then return end
 		waiting = false
-		found = if ok and type(profile) == "table" then profile.Journal or {} else nil
+		if ok and type(profile) == "table" then
+			found = profile.Journal or {}
+			if type(profile.BestStars) == "table" then bestStars = profile.BestStars end
+		end
 		render()
 	end)
 end
