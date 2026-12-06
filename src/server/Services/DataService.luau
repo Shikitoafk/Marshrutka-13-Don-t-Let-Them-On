@@ -60,6 +60,7 @@ type Session = {
 	recovering: boolean,
 	saving: boolean,
 	closing: boolean,
+	teleporting: ("Saving" | "Released")?,
 	changed: BindableEvent,
 }
 
@@ -318,7 +319,8 @@ local function retryLoad(session: Session, load: (Session) -> ())
 		notify:FireClient(session.player, "notify.balance_unavailable", "Warn")
 	end
 	task.delay(LOAD_RETRY_INTERVAL, function()
-		if not shuttingDown and not session.closing and not session.loading and sessions[session.player] == session and session.player.Parent == Players then
+		if not shuttingDown and not session.closing and not session.teleporting and not session.loading
+			and session.recovering and sessions[session.player] == session and session.player.Parent == Players then
 			session.loading = true
 			load(session)
 		end
@@ -326,6 +328,8 @@ local function retryLoad(session: Session, load: (Session) -> ())
 end
 
 local function loadSession(session: Session)
+	local retainedProfile = session.profile
+	local retainedLease = false
 	local raw, info = updateWithRetry(session.key, function(current, currentInfo)
 		local metadata = keyMetadata(currentInfo)
 		local owner, expiresAt = metadata.SessionId, metadata.SessionExpiresAt
@@ -335,6 +339,7 @@ local function loadSession(session: Session)
 		if current ~= nil and type(current) ~= "table" then
 			return nil
 		end
+		retainedLease = owner == session.id
 		metadata.SessionId = session.id
 		metadata.SessionExpiresAt = os.time() + LEASE_DURATION
 		return current or readProfile(nil), keyUsers(currentInfo, session.player.UserId), metadata
@@ -342,7 +347,8 @@ local function loadSession(session: Session)
 
 	local expiresAt = leaseExpiry(info, session.id)
 	if (raw and expiresAt) or memoryOnly then
-		local profile = readProfile(raw)
+		-- Keep unsaved changes after a failed handoff only if this server still owned the record.
+		local profile = if retainedProfile and (retainedLease or memoryOnly) then retainedProfile else readProfile(raw)
 		session.profile = profile
 		session.expiresAt = expiresAt or math.huge
 		if not session.closing and session.player.Parent == Players then
@@ -384,6 +390,7 @@ local function openSession(player: Player): Session?
 		recovering = false,
 		saving = false,
 		closing = false,
+		teleporting = nil,
 		changed = Instance.new("BindableEvent"),
 	}
 	sessions[player] = session
@@ -391,10 +398,10 @@ local function openSession(player: Player): Session?
 	return session
 end
 
-local function saveSession(session: Session, final: boolean)
+local function saveSession(session: Session, final: boolean): boolean
 	local profile = session.profile
-	if not profile or memoryOnly or session.saving or (session.closing and not final) then
-		return
+	if not profile or memoryOnly or session.saving or (not final and (session.closing or session.teleporting)) then
+		return false
 	end
 	session.saving = true
 	local snapshot = copyProfile(profile)
@@ -427,8 +434,12 @@ local function saveSession(session: Session, final: boolean)
 		return record, keyUsers(currentInfo, session.player.UserId), metadata
 	end, nil)
 
+	local saved = ok and written ~= nil
 	if memoryOnly then
 		session.expiresAt = math.huge
+	elseif saved and final then
+		session.profile = nil
+		session.expiresAt = 0
 	elseif ok and not final then
 		local expiresAt = leaseExpiry(info, session.id)
 		if written and expiresAt then
@@ -441,6 +452,7 @@ local function saveSession(session: Session, final: boolean)
 	end
 	session.saving = false
 	session.changed:Fire()
+	return saved
 end
 
 local function closeSession(session: Session)
@@ -456,15 +468,55 @@ local function closeSession(session: Session)
 	sessions[session.player] = nil
 end
 
+local function resumeSession(session: Session)
+	session.teleporting = nil
+	if not session.loading then
+		session.loading = true
+		task.spawn(loadSession, session)
+	end
+end
+
+-- Call after reserving the destination and before TeleportAsync. A false result cancels the trip.
+function DataService:SaveAndReleaseForTeleport(player: Player): boolean
+	local session = openSession(player)
+	if not session or session.closing or session.teleporting or memoryOnly then
+		return false
+	end
+	session.teleporting = "Saving"
+	while not session.closing and (session.loading or session.saving) do
+		session.changed.Event:Wait()
+	end
+	if not session.closing and not shuttingDown and player.Parent == Players and saveSession(session, true) then
+		session.teleporting = "Released"
+		return not session.closing and not shuttingDown and player.Parent == Players
+	end
+	if session.profile then
+		-- An UpdateAsync error can leave an unknown result. Confirm ownership again before accepting writes.
+		session.expiresAt = 0
+	end
+	if not session.closing and not shuttingDown and player.Parent == Players then
+		resumeSession(session)
+	end
+	return false
+end
+
+-- Call for players who remain on this server after a failed teleport or a cancelled group departure.
+function DataService:ResumeAfterTeleportFailure(player: Player)
+	local session = sessions[player]
+	if session and session.teleporting == "Released" and not session.closing and not shuttingDown and player.Parent == Players then
+		resumeSession(session)
+	end
+end
+
 local function mutableProfile(player: Player): Profile?
 	local session = openSession(player)
 	if not session then
 		return nil
 	end
-	while session.loading and not session.closing and not shuttingDown do
+	while session.loading and not session.closing and not session.teleporting and not shuttingDown do
 		session.changed.Event:Wait()
 	end
-	if session.closing or shuttingDown or session.expiresAt <= os.time() then
+	if session.closing or session.teleporting or shuttingDown or session.expiresAt <= os.time() then
 		return nil
 	end
 	return session.profile
@@ -472,7 +524,7 @@ end
 
 function DataService:GetProfile(player: Player): Profile?
 	local session = sessions[player]
-	if shuttingDown or not session or session.closing or session.expiresAt <= os.time() then
+	if shuttingDown or not session or session.closing or session.teleporting or session.expiresAt <= os.time() then
 		return nil
 	end
 	local profile = session.profile
@@ -580,7 +632,7 @@ local function advanceQuests(player: Player, profile: Profile, metric: Quests.Me
 	if not balance then return end
 	for _, update in updated do update.Counts[metric] = update.Value end
 	if #updated > 0 then
-		player:SetAttribute("QuestProgressRevision", (player:GetAttribute("QuestProgressRevision") or 0) + 1)
+		player:SetAttribute("QuestProgressRevision", (asInteger(player:GetAttribute("QuestProgressRevision")) or 0) + 1)
 	end
 	if payout > 0 then
 		profile.Tenge = balance
@@ -686,7 +738,7 @@ function DataService:Init(services: { [string]: any })
 	end
 	Remotes.Function("GetProfile").OnServerInvoke = function(player)
 		local session = sessions[player]
-		local profile = if session and not session.closing and session.expiresAt > os.time() and not shuttingDown then session.profile else nil
+		local profile = if session and not session.closing and not session.teleporting and session.expiresAt > os.time() and not shuttingDown then session.profile else nil
 		if profile and grantDaily(profile) then publishTenge(player, profile.Tenge) end
 		if profile then refreshQuests(profile) end
 		return self:GetProfile(player)
@@ -708,9 +760,9 @@ function DataService:Init(services: { [string]: any })
 		local nextUpdate: { [Player]: number } = {}
 		setmetatable(nextUpdate, { __mode = "k" })
 		settingsRemote.OnServerInvoke = function(player: Player, raw: unknown): boolean
-			if type(raw) == "table" and raw.DispatcherSeen == true then
+			if type(raw) == "table" and (raw :: { [string]: unknown }).DispatcherSeen == true then
 				local round, nights, session = rounds, nightService, sessions[player]
-				if not (round and nights and session and session.profile) or session.closing or shuttingDown
+				if not (round and nights and session and session.profile) or session.closing or session.teleporting or shuttingDown
 					or session.expiresAt <= os.time() or nights:GetNight() ~= 1 or not table.find(round:GetRiders(), player)
 				then return false end
 				session.profile.DispatcherSeen = true
@@ -722,7 +774,7 @@ function DataService:Init(services: { [string]: any })
 			if not normalized or now < (nextUpdate[player] or 0) then return false end
 			nextUpdate[player] = now + 0.4
 			local session = sessions[player]
-			if not session or session.closing or session.expiresAt <= os.time() then return false end
+			if not session or session.closing or session.teleporting or session.expiresAt <= os.time() then return false end
 			local profile = session.profile
 			if not profile then return false end
 			profile.Settings = normalized

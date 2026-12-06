@@ -114,6 +114,11 @@ function ResultsController:Init(_controllers: { [string]: any }) end
 
 function ResultsController:Start()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local isStudio = RunService:IsStudio()
+	local previewActions = isStudio and Workspace:GetAttribute("StudioResultsPreview") == true
+	local separateDepot = script.Parent:FindFirstChild("PartyController") ~= nil
+	local separateGame = not isStudio and Config.PLACE_IDS.Lobby ~= 0 and Config.PLACE_IDS.Game ~= 0
+		and game.PlaceId == Config.PLACE_IDS.Game
 	local results = screenGui(playerGui, "TripResults", 5)
 	results.Enabled = false
 
@@ -177,9 +182,12 @@ function ResultsController:Start()
 		line.TextTruncate = Enum.TextTruncate.None
 		line.TextColor3 = ArtUI.MutedText
 	end
-	local depot = button(panel, "ReturnToDepot", Strings.get("results.depot"), UDim2.new(0.06, 0, 1, -6), UDim2.new(0.88, 0, 0, 48))
+	local depot = button(panel, "ReturnToDepot", Strings.get("results.depot"), UDim2.new(0.06, 0, 1, -6), UDim2.new(0.43, 0, 0, 48))
 	depot.AnchorPoint = Vector2.new(0, 1)
-	constrain(depot, Vector2.new(0, 48), Vector2.new(math.huge, math.huge))
+	local repeatTrip = button(panel, "AnotherTrip", Strings.get("results.another_trip"), UDim2.new(0.51, 0, 1, -6), UDim2.new(0.43, 0, 0, 48))
+	repeatTrip.AnchorPoint = Vector2.new(0, 1)
+	depot.BackgroundColor3 = TILE
+	depot.TextColor3 = TEXT
 
 	local toastGui = screenGui(playerGui, "NotifyToast", 9)
 	local toast = Instance.new("Frame")
@@ -226,6 +234,7 @@ function ResultsController:Start()
 
 	local toastNumber = 0
 	local roundState: string? = nil
+	local readyAfterResults = false
 	local localPlayer = Players.LocalPlayer
 	local unlockedBefore: number? = nil
 	local eligibleUnlock: number? = nil
@@ -301,14 +310,26 @@ function ResultsController:Start()
 		end)
 	end
 
+	Remotes.Event("Notify").OnClientEvent:Connect(notify)
+	if separateDepot then
+		return
+	end
+
+	local lobbyReady = Remotes.Event("LobbyReady")
 	local function applyRoundState(state: string)
+		if state == "Lobby" and readyAfterResults then
+			readyAfterResults = false
+			lobbyReady:FireServer(true)
+		elseif state == "Running" then
+			readyAfterResults = false
+		end
 		if state == "Running" and roundState ~= "Running" then
 			table.clear(earnedBadges)
 			local value = localPlayer:GetAttribute("UnlockedNight")
 			unlockedBefore = if type(value) == "number" then value else nil
 			eligibleUnlock = nil
 		end
-		if state ~= "Results" and state ~= roundState then
+		if state ~= "Results" and state ~= roundState and not (state == "Lobby" and separateGame) then
 			results.Enabled = false
 			ratingVersion += 1
 			questRequest += 1
@@ -348,12 +369,26 @@ function ResultsController:Start()
 		refreshQuests()
 	end
 
-	-- Переход в депо и телепорт выполняет RoundService.
 	depot.Activated:Connect(function()
+		if separateGame then
+			-- The return teleport needs a server action. Keep the results available until it is wired.
+			notify("notify.depot_unavailable", "Warn", nil)
+		else
+			results.Enabled = false
+		end
+	end)
+	repeatTrip.Activated:Connect(function()
 		results.Enabled = false
+		if not previewActions then
+			if roundState == "Results" then
+				readyAfterResults = true
+			elseif roundState == "Lobby" or roundState == "Countdown" then
+				lobbyReady:FireServer(true)
+			end
+		end
 	end)
 
-	if RunService:IsStudio() and Workspace:GetAttribute("StudioResultsPreview") == true then
+	if previewActions then
 		local preview = screenGui(playerGui, "StudioResultsPreview", 4)
 		local tools = Instance.new("Frame")
 		tools.AnchorPoint = Vector2.new(0.5, 1)
@@ -395,7 +430,6 @@ function ResultsController:Start()
 
 	Remotes.Event("RunEnded").OnClientEvent:Connect(showResults)
 	Remotes.Event("RoundState").OnClientEvent:Connect(applyRoundState)
-	Remotes.Event("Notify").OnClientEvent:Connect(notify)
 end
 
 return ResultsController
