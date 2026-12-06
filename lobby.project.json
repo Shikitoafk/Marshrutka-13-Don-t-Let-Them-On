@@ -14,6 +14,7 @@
         "RateLimit": { "$path": "src/server/RateLimit.luau" },
         "Services": {
           "$className": "Folder",
+          "$ignoreUnknownInstances": false,
           "StoryDepot": { "$path": "src/server/Art/StoryDepot.luau" },
           "DataService": { "$path": "src/server/Services/DataService.luau" },
           "MonetizationService": { "$path": "src/server/Services/MonetizationService.luau" },
@@ -39,10 +40,12 @@
           "DepotPages": { "$path": "src/client/DepotPages" },
           "Art": {
             "$className": "Folder",
+            "$ignoreUnknownInstances": false,
             "Lighting": { "$path": "src/client/Art/DepotLighting.luau" }
           },
           "Controllers": {
             "$className": "Folder",
+            "$ignoreUnknownInstances": false,
             "StoryPapers": { "$path": "src/client/Art/StoryPapers.luau" },
             "LobbyController": { "$path": "src/client/Controllers/LobbyController.luau" },
             "PartyController": { "$path": "src/lobby/client/PartyController.luau" },
