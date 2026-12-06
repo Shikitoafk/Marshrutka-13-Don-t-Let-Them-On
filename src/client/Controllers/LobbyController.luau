@@ -65,10 +65,6 @@ local function makePanel(screen: ScreenGui): Frame
 	panel.Active = true
 	roundCorners(panel, 14)
 
-	local aspect = Instance.new("UIAspectRatioConstraint")
-	aspect.AspectRatio = 1.15
-	aspect.AspectType = Enum.AspectType.FitWithinMaxSize
-	aspect.Parent = panel
 	local sizeLimit = Instance.new("UISizeConstraint")
 	sizeLimit.MaxSize = Vector2.new(500, 435)
 	sizeLimit.Parent = panel
@@ -146,10 +142,13 @@ function LobbyController:Start()
 	screen.Parent = playerGui
 
 	local panel = makePanel(screen)
+	-- Leave the independent Shop button above the depot controls.
+	panel.Position = UDim2.new(0.5, 0, 0.5, 25)
+	panel.Size = UDim2.new(0.94, 0, 1, -66)
 
 	local title = Instance.new("TextLabel")
-	title.Position = UDim2.fromScale(0.06, 0.05)
-	title.Size = UDim2.fromScale(0.38, 0.14)
+	title.Position = UDim2.new(0.06, 0, 0, 5)
+	title.Size = UDim2.new(0.48, 0, 0, 48)
 	styleText(title, 30)
 	title.Font = Enum.Font.GothamBold
 	title.TextXAlignment = Enum.TextXAlignment.Left
@@ -158,8 +157,8 @@ function LobbyController:Start()
 
 	local countdown = Instance.new("TextLabel")
 	countdown.Name = "Countdown"
-	countdown.Position = UDim2.fromScale(0.06, 0.2)
-	countdown.Size = UDim2.fromScale(0.88, 0.105)
+	countdown.Position = UDim2.new(0.06, 0, 0, 59)
+	countdown.Size = UDim2.new(0.4, 0, 0, 48)
 	styleText(countdown, 21)
 	countdown.TextXAlignment = Enum.TextXAlignment.Left
 	countdown.TextColor3 = AMBER_COLOR
@@ -167,8 +166,8 @@ function LobbyController:Start()
 
 	local list = Instance.new("ScrollingFrame")
 	list.Name = "Players"
-	list.Position = UDim2.fromScale(0.06, 0.34)
-	list.Size = UDim2.fromScale(0.88, 0.35)
+	list.Position = UDim2.new(0.06, 0, 0, 108)
+	list.Size = UDim2.new(0.88, 0, 1, -164)
 	list.BackgroundTransparency = 1
 	list.BorderSizePixel = 0
 	list.ScrollBarThickness = 5
@@ -188,26 +187,30 @@ function LobbyController:Start()
 	metaButton.Text = Strings.get("meta.open")
 	local updatesButton = makeButton(panel, "OpenUpdates", 0.58, 0.36)
 	updatesButton.AnchorPoint = Vector2.zero
-	updatesButton.Position = UDim2.fromScale(0.58, 0.025)
-	updatesButton.Size = UDim2.fromScale(0.36, 0.15)
+	updatesButton.Position = UDim2.new(0.58, 0, 0, 5)
+	updatesButton.Size = UDim2.new(0.36, 0, 0, 48)
 	updatesButton.Text = DepotPages.updateTitle()
 	local howToPlay = makeButton(panel, "HowToPlay", 0.77, 0.17)
 	howToPlay.Text = "?"
 	local choose = makeButton(panel, "ChooseNight", 0.48, 0.46)
-	choose.Position = UDim2.fromScale(0.48, 0.2)
-	choose.Size = UDim2.fromScale(0.46, 0.17)
-	countdown.Size = UDim2.fromScale(0.4, 0.105)
+	choose.AnchorPoint = Vector2.zero
+	choose.Position = UDim2.new(0.48, 0, 0, 59)
+	choose.Size = UDim2.new(0.46, 0, 0, 48)
+	for _, control in { readyButton, metaButton, howToPlay } do
+		control.Position = UDim2.new(control.Position.X.Scale, 0, 1, -8)
+		control.Size = UDim2.new(control.Size.X.Scale, 0, 0, 48)
+	end
 	local nightPanel = makePanel(screen)
 	nightPanel.Name = "NightSelector"
 	nightPanel.Visible = false
 	local leaderCaption = Instance.new("TextLabel")
-	leaderCaption.Position = UDim2.fromScale(0.06, 0.035)
-	leaderCaption.Size = UDim2.fromScale(0.88, 0.12)
+	leaderCaption.Position = UDim2.new(0.06, 0, 0, 8)
+	leaderCaption.Size = UDim2.new(0.88, 0, 0, 30)
 	styleText(leaderCaption, 21)
 	leaderCaption.Parent = nightPanel
 	local nightList = Instance.new("ScrollingFrame")
-	nightList.Position = UDim2.fromScale(0.06, 0.17)
-	nightList.Size = UDim2.fromScale(0.88, 0.56)
+	nightList.Position = UDim2.new(0.06, 0, 0, 44)
+	nightList.Size = UDim2.new(0.88, 0, 1, -106)
 	nightList.BackgroundTransparency = 1
 	nightList.BorderSizePixel = 0
 	nightList.ScrollBarThickness = 5
@@ -220,6 +223,8 @@ function LobbyController:Start()
 	nightLayout.Parent = nightList
 	local closeNights = makeButton(nightPanel, "CloseNights", 0.06, 0.88)
 	closeNights.Text = Strings.get("ui.close")
+	closeNights.Position = UDim2.new(0.06, 0, 1, -8)
+	closeNights.Size = UDim2.new(0.88, 0, 0, 48)
 	local nightButtons: { TextButton } = {}
 	for index, _ in Nights do
 		local button = makeButton(nightPanel, "Night" .. index, 0, 0.96)

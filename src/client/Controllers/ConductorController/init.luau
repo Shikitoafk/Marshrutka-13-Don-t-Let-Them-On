@@ -229,6 +229,7 @@ function ConductorController:Start()
 	local dialog, dialogPanel = overlay(screen, "PassengerDialog", 3, 1.4, Vector2.new(425, 302))
 	local dialogTitle = label(dialogPanel, "", UDim2.fromScale(0.06, 0.075), UDim2.fromScale(0.88, 0.22))
 	local dialogBody = label(dialogPanel, "", UDim2.fromScale(0.06, 0.31), UDim2.fromScale(0.88, 0.33))
+	dialogBody.TextWrapped = true
 	local coin = label(dialogPanel, "", UDim2.fromScale(0.72, 0.28), UDim2.fromScale(0.18, 0.28))
 	coin.BackgroundTransparency = 0
 	coin.BackgroundColor3 = Color3.fromRGB(178, 134, 58)
@@ -240,7 +241,7 @@ function ConductorController:Start()
 	local coinAspect = Instance.new("UIAspectRatioConstraint")
 	coinAspect.AspectRatio = 1
 	coinAspect.Parent = coin
-	local coinCaption = label(dialogPanel, "", UDim2.fromScale(0.6, 0.59), UDim2.fromScale(0.36, 0.1))
+	local coinCaption = label(dialogPanel, "", UDim2.fromScale(0.6, 0.53), UDim2.fromScale(0.36, 0.17))
 	coinCaption.TextColor3 = PANEL
 	coinCaption.TextWrapped = true
 	coinCaption.Visible = false

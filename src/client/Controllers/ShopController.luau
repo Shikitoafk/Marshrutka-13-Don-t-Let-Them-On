@@ -126,10 +126,6 @@ function ShopController:Start()
 	panel.BorderSizePixel = 0
 	clampSize(panel, Vector2.zero, Vector2.new(505, 386))
 	roundCorners(panel)
-	local aspect = Instance.new("UIAspectRatioConstraint")
-	aspect.AspectRatio = 1.29
-	aspect.AspectType = Enum.AspectType.FitWithinMaxSize
-	aspect.Parent = panel
 	panel.Parent = shade
 
 	local title = label(panel, Strings.get("shop.title"), UDim2.fromScale(0.055, 0.025), UDim2.fromScale(0.89, 0.12), 19, 29)
@@ -141,9 +137,12 @@ function ShopController:Start()
 	local status = label(panel, "", UDim2.fromScale(0.055, 0.77), UDim2.fromScale(0.61, 0.21), 14, 17)
 	status.TextColor3 = MUTED
 	status.TextWrapped = true
-	title.Size = UDim2.fromScale(0.48, 0.12)
+	title.Position = UDim2.new(0.055, 0, 0, 6)
+	title.Size = UDim2.new(0.48, 0, 0, 48)
 	local tab = button(panel, Strings.get("cosmetics.tab"), UDim2.fromScale(0.55, 0.025), UDim2.fromScale(0.4, 0.13))
 	clampSize(tab, Vector2.new(0, 44), Vector2.new(math.huge, math.huge))
+	tab.Position = UDim2.new(0.55, 0, 0, 6)
+	tab.Size = UDim2.new(0.4, 0, 0, 48)
 	local offersPage = Instance.new("Frame")
 	offersPage.Size = UDim2.fromScale(1, 1)
 	offersPage.BackgroundTransparency = 1
@@ -151,11 +150,11 @@ function ShopController:Start()
 	local cosmeticsPage = offersPage:Clone()
 	cosmeticsPage.Visible = false
 	cosmeticsPage.Parent = panel
-	local categoryButton = button(cosmeticsPage, "", UDim2.fromScale(0.05, 0.21), UDim2.fromScale(0.9, 0.14))
+	local categoryButton = button(cosmeticsPage, "", UDim2.new(0.05, 0, 0, 60), UDim2.new(0.9, 0, 0, 48))
 	clampSize(categoryButton, Vector2.new(0, 44), Vector2.new(math.huge, math.huge))
 	local catalog = Instance.new("ScrollingFrame")
-	catalog.Position = UDim2.fromScale(0.05, 0.43)
-	catalog.Size = UDim2.fromScale(0.43, 0.34)
+	catalog.Position = UDim2.new(0.05, 0, 0, 114)
+	catalog.Size = UDim2.new(0.43, 0, 1, -205)
 	catalog.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	catalog.CanvasSize = UDim2.fromScale(0, 0)
 	catalog.BackgroundTransparency = 1
@@ -166,8 +165,8 @@ function ShopController:Start()
 	layout.Padding = UDim.new(0, 3)
 	layout.Parent = catalog
 	local preview = Instance.new("Frame")
-	preview.Position = UDim2.fromScale(0.52, 0.43)
-	preview.Size = UDim2.fromScale(0.43, 0.33)
+	preview.Position = UDim2.new(0.52, 0, 0, 114)
+	preview.Size = UDim2.new(0.43, 0, 1, -205)
 	preview.BackgroundColor3 = ROW
 	preview.BorderSizePixel = 0
 	preview.ClipsDescendants = true
@@ -176,8 +175,12 @@ function ShopController:Start()
 	local buy = button(cosmeticsPage, "", UDim2.fromScale(0.05, 0.97), UDim2.fromScale(0.59, 0.16))
 	buy.AnchorPoint = Vector2.new(0, 1)
 	clampSize(buy, Vector2.new(0, 44), Vector2.new(math.huge, math.huge))
-	status.Position = UDim2.fromScale(0.055, 0.76)
-	status.Size = UDim2.fromScale(0.61, 0.06)
+	status.Position = UDim2.new(0.05, 0, 1, -87)
+	status.Size = UDim2.new(0.9, 0, 0, 29)
+	close.Position = UDim2.new(0.7, 0, 1, -6)
+	close.Size = UDim2.new(0.25, 0, 0, 48)
+	buy.Position = UDim2.new(0.05, 0, 1, -6)
+	buy.Size = UDim2.new(0.59, 0, 0, 48)
 	local category: Cosmetics.Category = "Flashlight"
 	local item: Cosmetics.Item? = nil
 	local owned: { [string]: boolean } = {}
@@ -387,21 +390,38 @@ function ShopController:Start()
 		end
 	end
 
+	local offerList = Instance.new("ScrollingFrame")
+	offerList.Position = UDim2.new(0.05, 0, 0, 60)
+	offerList.Size = UDim2.new(0.9, 0, 1, -151)
+	offerList.BackgroundTransparency = 1
+	offerList.BorderSizePixel = 0
+	offerList.CanvasSize = UDim2.fromScale(0, 0)
+	offerList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	offerList.ScrollingDirection = Enum.ScrollingDirection.Y
+	offerList.ScrollBarThickness = 4
+	offerList.Parent = offersPage
+	local offerLayout = Instance.new("UIListLayout")
+	offerLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	offerLayout.Padding = UDim.new(0, 5)
+	offerLayout.Parent = offerList
+
 	for index, offer in OFFERS do
 		local row = Instance.new("Frame")
-		row.Position = UDim2.fromScale(0.05, 0.21 + (index - 1) * 0.184)
-		row.Size = UDim2.fromScale(0.9, 0.174)
+		row.LayoutOrder = index
+		row.Size = UDim2.new(1, -6, 0, 70)
 		row.BackgroundColor3 = ROW
 		row.BorderSizePixel = 0
 		roundCorners(row)
-		row.Parent = offersPage
+		row.Parent = offerList
 		local name = label(row, offer.name, UDim2.fromScale(0.04, 0.06), UDim2.fromScale(0.57, 0.39), 15, 21)
 		name.Font = Enum.Font.GothamBold
 		local benefit = label(row, offer.benefit, UDim2.fromScale(0.04, 0.45), UDim2.fromScale(0.57, 0.52), 13, 17)
 		benefit.TextColor3 = MUTED
+		benefit.TextWrapped = true
 		local action = button(row, "", UDim2.fromScale(0.97, 0.5), UDim2.fromScale(0.34, 0.9))
 		action.Name = if offer.attribute then offer.attribute else "Amulet"
 		action.AnchorPoint = Vector2.new(1, 0.5)
+		action.TextWrapped = true
 		clampSize(action, Vector2.new(0, 44), Vector2.new(math.huge, 56))
 		actions[offer] = action
 		action.Activated:Connect(function()

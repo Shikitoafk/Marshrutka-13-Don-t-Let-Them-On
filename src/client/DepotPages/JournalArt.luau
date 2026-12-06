@@ -32,7 +32,8 @@ local locked = { {28,42,44,34,6}, {38,25,24,24,8}, {43,30,14,15,5,0,1} }
 local JournalArt = {}
 
 function JournalArt.draw(parent: Frame, id: string?, ink: Color3)
-	for _, mark in (if id then marks[id] else nil) or locked do
+	local drawing: { Mark } = (if id then marks[id] else nil) or locked
+	for _, mark in drawing do
 		local shape = Instance.new("Frame")
 		shape.Position = UDim2.fromScale(mark[1] / 100, mark[2] / 100)
 		shape.Size = UDim2.fromScale(mark[3] / 100, mark[4] / 100)

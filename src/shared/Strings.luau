@@ -87,6 +87,8 @@ local catalog: { [string]: Translation } = {
 	["dispatcher.light"] = { en = "Dispatch · Switch on the flashlight.", ru = "Диспетчер · Включи фонарь." },
 	["dispatcher.mirror"] = { en = "Dispatch · Look in the rear-view mirror.", ru = "Диспетчер · Глянь в зеркало." },
 	["dispatcher.eject"] = { en = "Dispatch · If you spot a dangerous anomaly, eject it (R).", ru = "Диспетчер · Заметишь опасную аномалию — высади (R)." },
+	["dispatcher.ticket.touch"] = { en = "Dispatch · Tap Check ticket by a passenger.", ru = "Диспетчер · Нажми «Проверить билет» у пассажира." },
+	["dispatcher.eject.touch"] = { en = "Dispatch · Tap Eject by a dangerous anomaly.", ru = "Диспетчер · Нажми «Высадить» у опасной аномалии." },
 	["dispatcher.freeze"] = { en = "Dispatch · When the lights go out, freeze until they come back.", ru = "Диспетчер · Когда погаснет свет, замри до его возвращения." },
 	["meta.open"] = { en = "Progress", ru = "Прогресс" },
 	["meta.journal"] = { en = "Journal", ru = "Журнал" },
