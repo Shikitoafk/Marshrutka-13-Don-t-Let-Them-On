@@ -167,6 +167,7 @@ function ResultsController:Start()
 	unlock.LayoutOrder = 3
 	unlock.TextColor3 = AMBER
 	local storyNote = label(body, "StoryNote", UDim2.fromScale(0, 0), UDim2.new(1, -14, 0, 0), 17)
+	storyNote.Visible = false
 	local quests = label(body, "QuestProgress", UDim2.fromScale(0, 0), UDim2.new(1, -14, 0, 0), 16)
 	local badges = label(body, "NewBadges", UDim2.fromScale(0, 0), UDim2.new(1, -14, 0, 0), 16)
 	for index, line in { storyNote, quests, badges } do
@@ -176,10 +177,8 @@ function ResultsController:Start()
 		line.AutomaticSize = Enum.AutomaticSize.Y
 		line.TextWrapped = true
 		line.TextTruncate = Enum.TextTruncate.None
-		line.TextColor3 = ArtUI.MutedText
+		line.TextColor3 = if line == storyNote then AMBER else ArtUI.MutedText
 	end
-	storyNote.TextColor3 = AMBER
-	storyNote.Visible = false
 	local depot = button(panel, "ReturnToDepot", Strings.get("results.depot"), UDim2.new(0.06, 0, 1, -6), UDim2.new(0.88, 0, 0, 48))
 	depot.AnchorPoint = Vector2.new(0, 1)
 	constrain(depot, Vector2.new(0, 48), Vector2.new(math.huge, math.huge))
