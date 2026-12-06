@@ -5,6 +5,7 @@
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
 local Workspace = game:GetService("Workspace")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -275,6 +276,65 @@ function RoundService:Start()
 				startRun()
 			end
 		end)
+	end
+
+	-- L01: место-игра на приватном сервере компании — ночь и состав из TeleportData, ждём всех и сразу в рейс; после
+	-- итогов прежние Lobby/«Готов» = «Ещё рейс». PLACE_IDS = 0 или Studio — всё как раньше, в одном месте.
+	local places = Config.PLACE_IDS
+	local twoPlaces = places.Lobby ~= 0 and places.Game ~= 0 and not RunService:IsStudio()
+	local arrived = false
+	local function arrive(player: Player)
+		if not twoPlaces then
+			return
+		end
+		if game.PrivateServerId == "" then
+			pcall(TeleportService.TeleportAsync, TeleportService, places.Lobby, { player }) -- публичный сервер игры: в депо
+			return
+		end
+		local data: any = player:GetJoinData().TeleportData -- приходит от клиента-телепорта: каждое поле проверяем ниже
+		if arrived or type(data) ~= "table" or type(data.Night) ~= "number" or type(data.Host) ~= "number" or type(data.Members) ~= "table" then
+			return
+		end
+		arrived = true
+		local members: { number } = {}
+		for _, id in data.Members do
+			if type(id) == "number" and #members < Config.MAX_PLAYERS_PER_BUS then
+				table.insert(members, id)
+			end
+		end
+		local night, hostId = data.Night, data.Host
+		task.spawn(function()
+			local deadline = time() + Config.PARTY_ARRIVAL_TIMEOUT
+			local function allHere(): boolean
+				for _, id in members do
+					if not Players:GetPlayerByUserId(id) then
+						return false
+					end
+				end
+				return true
+			end
+			while time() < deadline and not allHere() do
+				task.wait(0.5)
+			end
+			local host = Players:GetPlayerByUserId(hostId) or Players:GetPlayers()[1]
+			local profiles, nights = registry.DataService, registry.NightService
+			-- ночь проверяем по профилю хозяина — ждём его загрузки (не дольше 10 с)
+			local profileDeadline = time() + 10
+			while host and host.Parent and profiles and profiles.GetProfile and not profiles:GetProfile(host) and time() < profileDeadline do
+				task.wait(0.5)
+			end
+			if host and nights and nights.SetNight then
+				nights:SetNight(night, host)
+			end
+			log(`компания прибыла: {#Players:GetPlayers()} из {#members}, ночь {if nights then nights:GetNight() else "?"}`)
+			if state == "Lobby" and #Players:GetPlayers() > 0 then
+				startRun()
+			end
+		end)
+	end
+	Players.PlayerAdded:Connect(arrive)
+	for _, player in Players:GetPlayers() do
+		arrive(player)
 	end
 
 	local allowReady = RateLimit.new(READY_RATE)

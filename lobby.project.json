@@ -1,0 +1,50 @@
+{
+  "name": "marshrutka-13-lobby",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "Server": {
+        "$className": "Folder",
+        "Main": { "$path": "src/server/Main.server.luau" },
+        "RateLimit": { "$path": "src/server/RateLimit.luau" },
+        "Services": {
+          "$className": "Folder",
+          "DataService": { "$path": "src/server/Services/DataService.luau" },
+          "MonetizationService": { "$path": "src/server/Services/MonetizationService.luau" },
+          "AnalyticsService": { "$path": "src/server/Services/AnalyticsService.luau" },
+          "PartyService": { "$path": "src/lobby/server/PartyService.luau" },
+          "DepotGreybox": { "$path": "src/lobby/server/DepotGreybox.luau" }
+        }
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Client": {
+          "$className": "Folder",
+          "Main": { "$path": "src/client/Main.client.luau" },
+          "ClientSettings": { "$path": "src/client/ClientSettings.luau" },
+          "SettingsAudio": { "$path": "src/client/SettingsAudio.luau" },
+          "ModalInput": { "$path": "src/client/ModalInput.luau" },
+          "HowToPlay": { "$path": "src/client/HowToPlay.luau" },
+          "DepotPages": { "$path": "src/client/DepotPages" },
+          "Art": {
+            "$className": "Folder",
+            "Lighting": { "$path": "src/client/Art/Lighting.luau" }
+          },
+          "Controllers": {
+            "$className": "Folder",
+            "LobbyController": { "$path": "src/client/Controllers/LobbyController.luau" },
+            "ShopController": { "$path": "src/client/Controllers/ShopController.luau" },
+            "SettingsController": { "$path": "src/client/Controllers/SettingsController.luau" },
+            "AtmosphereController": { "$path": "src/client/Controllers/AtmosphereController.luau" }
+          }
+        }
+      }
+    }
+  }
+}
