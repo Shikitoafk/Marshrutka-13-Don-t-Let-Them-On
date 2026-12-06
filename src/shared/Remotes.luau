@@ -24,7 +24,9 @@ local EVENTS = {
 	"InspectPassenger", -- (passengerId: string, tool: "Ticket" | "Flashlight")
 	"EjectPassenger", -- (passengerId: string)
 	"LobbyReady", -- (ready: boolean)
-	"NightSelect", -- (night: number) — лидер рейса выбирает ночь в лобби (V2)
+	"NightSelect", -- (night: number) — лидер рейса выбирает ночь в лобби (V2); в месте-лобби — хозяин компании (L01)
+	"PartyAction", -- (action: "Leave" | "Open" | "Close" | "Start" | "Cancel") — L01; Open/Close/Start/Cancel только хозяин; Close = только друзья хозяина
+	"PartyState", -- (state: {Bus: number, Host: number, Members: {number}, Night: number, Open: boolean, StartsAt: number?}?) — L01, участникам; nil = не в компании
 	"GhostAction", -- (action: "Knock" | "Flicker", passengerId: string?) — призрак помогает живым (V2)
 	"ReviveRequest", -- () — бесплатное возрождение, если осталось (V2)
 

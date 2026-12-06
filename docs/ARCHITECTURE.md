@@ -80,6 +80,13 @@
 Агент **GX** (Graphics, A01): `src/client/Art/*`, `src/server/Art/*`, `src/shared/ArtConfig.luau`, `src/server/Outfit.luau`
 (передан от CC 05.12), `assets/models/*`. Только внешний вид: геометрию и точки из контракта карты не двигает, логику не трогает.
 
+**L01 — два места в одной вселенной** (утверждено 06.12): `default.project.json` = игра; `lobby.project.json` = лобби-депо
+(Shared + выбранные сервисы/контроллеры по путям + `src/lobby/server/{PartyService, DepotGreybox}` — CC; `PartyController` — CX).
+Посадка — серверный `ProximityPrompt` «Сесть» у двери `Workspace.Depot.Buses.BusN`, занятость — атрибуты `Taken/Open/Night/StartsAt`.
+Телепорт: `ReserveServer` + `TeleportAsync`, TeleportData `{Night, Host, Members}` — игра **перепроверяет** ночь по профилю
+хозяина, Members — только для ожидания (`PARTY_ARRIVAL_TIMEOUT`). Публичный сервер игры вне Studio → в лобби. `PLACE_IDS = 0`
+→ всё работает в одном месте, как сейчас (Studio и тесты). Перед телепортом DataService сохраняет и освобождает профиль (CX).
+
 Общие модули CX: `src/shared/Strings.luau`, `src/shared/Cosmetics.luau`, `src/shared/PlayerSettings.luau`; клиентские `src/client/ClientSettings.luau`, `src/client/SettingsAudio.luau`.
 
 ## Что код ожидает в Workspace (договорённость с теми, кто строит карту)
