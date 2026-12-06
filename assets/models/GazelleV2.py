@@ -19,8 +19,10 @@ COLORS = {
     "Textile": (255, 255, 255), "Curtain": (117, 38, 48), "Fringe": (182, 107, 64),
     "SideGlass": (107, 125, 134),
 }
-LEFT = [(-14.7, -10), (-9.45, -5.05), (-4.55, -.15), (.35, 4.75), (5.25, 9.65), (10.16, 15.05)]
-RIGHT = [(-14.5, -12.10), (-7.92, -3.73), (-3.25, 1.02), (1.52, 5.86), (10.13, 15.10)]
+# Final chassis-local coordinates. The two gaps on the right are the
+# contract doors; their glazing and curtains travel with the original welds.
+LEFT = [(-14.21, -10.16), (-9.82, -2.55), (-2.21, 5.63), (5.97, 14.46)]
+RIGHT = [(-7.84, 5.84), (10.16, 14.56)]
 
 
 def length(z):
@@ -53,6 +55,36 @@ def deform_exterior(obj):
             new_x = x * .972
             new_y = 8.32 + (y - 8.32) * 1.28
         vertex.co = (new_x*SCALE, -length(z)*SCALE, new_y*SCALE)
+    obj.data.update()
+
+
+def clear_old_window_openings(obj):
+    if obj.name not in {"GX_Enamel", "GX_Seals"}:
+        return
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    remaining = set(bm.verts)
+    removed = []
+    while remaining:
+        component = [remaining.pop()]
+        for vertex in component:
+            for edge in vertex.link_edges:
+                neighbor = edge.other_vert(vertex)
+                if neighbor in remaining:
+                    remaining.remove(neighbor)
+                    component.append(neighbor)
+        points = [v.co / SCALE for v in component]
+        x = [abs(v.x) for v in points]
+        y = [v.z for v in points]
+        z = [-v.y for v in points]
+        side = min(x) > 4.9 and min(z) > -14.7 and max(z) < 14.7
+        pillar = min(y) > 6 and 9.5 < max(y) < 9.68 and max(z) - min(z) < .35
+        gasket = 5.9 < min(y) < 9.7 and max(y) < 9.83 and max(y) - min(y) < .3
+        if side and (pillar if obj.name == "GX_Enamel" else gasket):
+            removed.extend(component)
+    bmesh.ops.delete(bm, geom=removed, context="VERTS")
+    bm.to_mesh(obj.data)
+    bm.free()
     obj.data.update()
 
 
@@ -123,7 +155,6 @@ def valance(start, end, top, transform, drop=.43):
 
 
 def curtain(side, start, end):
-    start, end = length(start), length(end)
     def place(inset, y, z):
         return side * (5.10 - inset), y, z
     valance(start, end, 9.41, place)
@@ -135,6 +166,35 @@ def curtain(side, start, end):
         faces = [(row*7+j,row*7+j+1,(row+1)*7+j+1,(row+1)*7+j) for row in range(3) for j in range(6)]
         polygon("Curtain",points,faces)
         rod("Fringe",place(.10,7.87,edge),place(.12,7.82,edge+direction*.31),.043)
+
+
+def outer_window_panel(kind, side, start, end, bottom, top, width):
+    rings = []
+    for z in (start, end):
+        rings.append([(side * (lerp(y, 6.02, 9.73, 5.43, 5.08) + inset), y, z)
+                      for y, inset in ((bottom, 0), (bottom, -width), (top, -width), (top, 0))])
+    loft(kind, rings)
+
+
+def body_sides():
+    sections = [
+        (-1, -14.71, 15.13, LEFT),
+        (1, -14.71, -12.03, []),
+        (1, -7.98, 5.98, RIGHT[:1]),
+        (1, 10.02, 15.16, RIGHT[1:]),
+    ]
+    for side, start, end, windows in sections:
+        cursor = start
+        for lo, hi in windows:
+            outer_window_panel("Enamel", side, cursor, lo + .08, 5.95, 9.76, .28)
+            outer_window_panel("Enamel", side, lo, hi, 5.95, 6.24, .28)
+            outer_window_panel("Enamel", side, lo, hi, 9.38, 9.76, .28)
+            outer_window_panel("Seals", side, lo, hi, 6.19, 6.31, .10)
+            outer_window_panel("Seals", side, lo, hi, 9.31, 9.43, .10)
+            outer_window_panel("Seals", side, lo, lo + .13, 6.25, 9.37, .10)
+            outer_window_panel("Seals", side, hi - .13, hi, 6.25, 9.37, .10)
+            cursor = hi - .08
+        outer_window_panel("Enamel", side, cursor, end, 5.95, 9.76, .28)
 
 
 def cabin_geometry():
@@ -162,8 +222,7 @@ def cabin_geometry():
     for left,windows in [(-1,LEFT),(1,RIGHT)]:
         for start,end in windows:
             curtain(left,start,end)
-            lo, hi = length(start), length(end)
-            box("SideGlass", left*5.12, 7.88, (lo+hi)/2, .065, 3.53, hi-lo)
+            outer_window_panel("SideGlass", left, start + .07, end - .07, 6.24, 9.38, .07)
     for start,end in [(-4.65,-.28),(.28,4.65)]:
         valance(start,end,9.07,lambda inset,y,x:(x,y,14.93-inset))
     box("Lining",0,4.31,15.28,10.25,3.9,.26)
@@ -219,6 +278,50 @@ def textile_maps(material, mesh):
             uv.data[index].uv = (x/2.25, (y if abs(face.normal.y) > .5 else z)/2.25)
 
 
+def enamel_maps(obj):
+    mesh = obj.data
+    for layer in list(mesh.uv_layers):
+        mesh.uv_layers.remove(layer)
+    uv = mesh.uv_layers.new(name="Enamel")
+    for face in mesh.polygons:
+        for index in face.loop_indices:
+            x, z, y = mesh.vertices[mesh.loops[index].vertex_index].co / SCALE
+            across = -z if abs(face.normal.x) > .58 else x * 2.7
+            uv.data[index].uv = ((across + 19.2) / 39, (y - 2.5) / 10.4)
+
+    material = mesh.materials[0]
+    nodes = material.node_tree.nodes
+    nodes.clear()
+    output = nodes.new("ShaderNodeOutputMaterial")
+    shader = nodes.new("ShaderNodeBsdfPrincipled")
+    shader.inputs["Metallic"].default_value = 0
+    material.node_tree.links.new(shader.outputs["BSDF"], output.inputs["Surface"])
+    material.diffuse_color = (.83, .62, .21, 1)
+    paint, roughness = [], []
+    rng = random.Random(13)
+    size = 256
+    for y in range(size):
+        ground = max(0., 1 - y / 68)
+        for x in range(size):
+            fine = (rng.random() - .5) * .012
+            mottling = (math.sin(x * .11 + y * .16) + math.cos(x * .17 - y * .055)) * .003
+            grime = ground * (0.046 + rng.random() * .018)
+            paint.extend((.84 + fine - grime, .64 + fine + mottling - grime,
+                          .205 + fine + grime * .23, 1))
+            gloss = .34 + ground * .17 + fine
+            roughness.extend((gloss, gloss, gloss, 1))
+
+    for name, pixels, channel in [("YellowEnamel", paint, "Base Color"), ("EnamelRoughness", roughness, "Roughness")]:
+        img = bpy.data.images.new(name, width=size, height=size, alpha=True)
+        if channel == "Roughness":
+            img.colorspace_settings.name = "Non-Color"
+        img.pixels.foreach_set(pixels)
+        img.pack()
+        texture = nodes.new("ShaderNodeTexImage")
+        texture.image = img
+        material.node_tree.links.new(texture.outputs["Color"], shader.inputs[channel])
+
+
 def material_mesh(name, vertices, faces, collection):
     mesh = bpy.data.meshes.new("GX_" + name)
     mesh.from_pydata(vertices, [], faces)
@@ -231,6 +334,15 @@ def material_mesh(name, vertices, faces, collection):
     mesh.update()
     obj = bpy.data.objects.new(mesh.name, mesh)
     collection.objects.link(obj)
+    source = collection.objects.get("GX_" + name)
+    if name in {"Enamel", "Seals"} and source:
+        mesh.materials.append(source.data.materials[0])
+        bpy.ops.object.select_all(action="DESELECT")
+        source.select_set(True)
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = source
+        bpy.ops.object.join()
+        return source
     material = bpy.data.materials.new(mesh.name)
     material.use_nodes = True
     shader = next(node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
@@ -253,13 +365,24 @@ scene.collection.children.link(collection)
 for obj in list(bpy.data.objects):
     if obj.type == "MESH" and obj.name.startswith("GX_"):
         deform_exterior(obj)
+        clear_old_window_openings(obj)
         if collection not in obj.users_collection:
             collection.objects.link(obj)
     else:
         bpy.data.objects.remove(obj,do_unlink=True)
+body_sides()
 cabin_geometry()
 for name,(vertices,faces) in GEOMETRY.items():
     material_mesh(name,vertices,faces,collection)
+enamel_maps(collection.objects["GX_Enamel"])
+bumper = collection.objects["GX_Bumper"].data.materials[0]
+bumper.node_tree.nodes.clear()
+output = bumper.node_tree.nodes.new("ShaderNodeOutputMaterial")
+shader = bumper.node_tree.nodes.new("ShaderNodeBsdfPrincipled")
+shader.inputs["Base Color"].default_value = (.128, .141, .154, 1)
+shader.inputs["Roughness"].default_value = .64
+bumper.node_tree.links.new(shader.outputs["BSDF"], output.inputs["Surface"])
+bumper.diffuse_color = (.393, .412, .429, 1)
 for obj in collection.objects:
     obj.select_set(True)
     obj.data.calc_loop_triangles()
