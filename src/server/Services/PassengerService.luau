@@ -4,6 +4,7 @@
 -- в салон, идут по проходу к свободному месту и садятся через Seat:Sit(). За каждого севшего — FARE_PER_PASSENGER.
 
 local HttpService = game:GetService("HttpService")
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
@@ -27,6 +28,9 @@ local AISLE_BACK_Z = 11 -- studs назад от центра автобуса: 
 local RUNNER_DISTANCE = 50 -- studs за краем остановки (позади автобуса): откуда из темноты бежит опоздавший (V12)
 local STAND_STEP = 3
 local TURN_SPEED = 14 -- скорость плавного поворота на углах маршрута
+local WALK_COLLISION_GROUP = "PassengerWalk"
+local SEAT_WAIT_TIMEOUT = 3 -- сек: максимум ждём, если выбранное место ещё освобождается
+local SEAT_SIT_RETRIES = 5 -- попыток Seat:Sit после сброса PlatformStand
 
 -- Цвета для простых пассажиров, если в ServerStorage.PassengerRigs пусто.
 local SKIN = { Color3.fromRGB(234, 192, 158), Color3.fromRGB(198, 145, 105), Color3.fromRGB(141, 95, 64), Color3.fromRGB(255, 220, 190) }
@@ -54,6 +58,7 @@ type Passenger = {
 	standOffset: CFrame?,
 	boarding: boolean?,
 	walkingToSeat: boolean?,
+	runner: boolean?,
 	walkToken: number,
 	walkTrack: AnimationTrack?,
 }
@@ -65,9 +70,11 @@ local onboard: { [string]: Passenger } = {}
 local exiting: { [string]: Passenger } = {} -- покидающие салон: тоже убираем в Clear()
 local waiting: { [number]: { Passenger } } = {} -- [номер остановки] = ждущие там
 local reserved: { [Seat]: boolean } = {} -- места, занятые севшими и идущими к ним
+local vacating: { [Seat]: boolean } = {} -- места, с которых выходящие ещё не встали (EXIT_STAGGER)
 local passengerLeft = Remotes.Event("PassengerLeft")
 local walkAnimation = Instance.new("Animation")
 walkAnimation.AnimationId = WALK_ANIM_ID
+local walkGroupReady = false
 
 local function pick<T>(list: { T }): T
 	return list[math.random(#list)]
@@ -179,6 +186,41 @@ local function destroyBodyWeld(body: BasePart, name: string)
 	end
 end
 
+local function setCollisionGroup(model: Model, group: string)
+	if not walkGroupReady then
+		return
+	end
+	for _, item in model:GetDescendants() do
+		if item:IsA("BasePart") then
+			item.CollisionGroup = group
+		end
+	end
+end
+
+-- Снимает любые внешние сварки с автобусом до якорения/телепорта (иначе якорь остановит автобус).
+local function detachFromBus(p: Passenger, body: BasePart)
+	local seatPart = p.humanoid.SeatPart
+	local seatWeld = if seatPart then seatPart:FindFirstChild("SeatWeld") else nil
+	if seatWeld then
+		seatWeld:Destroy()
+	end
+	destroyBodyWeld(body, "StandWeld")
+	destroyBodyWeld(body, "WalkWeld")
+	local function unlinkIfExternal(joint: Instance, part0: BasePart?, part1: BasePart?)
+		if (part0 and not part0:IsDescendantOf(p.model)) or (part1 and not part1:IsDescendantOf(p.model)) then
+			joint:Destroy()
+		end
+	end
+	for _, joint in body:GetJoints() do
+		if joint:IsA("Weld") then
+			unlinkIfExternal(joint, joint.Part0, joint.Part1)
+		elseif joint:IsA("WeldConstraint") then
+			unlinkIfExternal(joint, joint.Part0, joint.Part1)
+		end
+	end
+	p.humanoid.Sit = false
+end
+
 -- Во время шага пассажир не сталкивается с сиденьями/дверями и не толкает автобус; CanQuery оставляем (нужен фонарику).
 local function setWalkingPhysics(p: Passenger, body: BasePart)
 	for _, item in p.model:GetDescendants() do
@@ -190,6 +232,7 @@ local function setWalkingPhysics(p: Passenger, body: BasePart)
 			end
 		end
 	end
+	setCollisionGroup(p.model, WALK_COLLISION_GROUP)
 	p.humanoid.AutoRotate = false
 	p.humanoid.PlatformStand = true
 end
@@ -213,16 +256,16 @@ end
 -- Снять с сиденья или сварки сразу (PivotTo сидящего/приваренного утащил бы автобус) и освободить место.
 local function unseat(p: Passenger)
 	stopWalkAnim(p)
-	local seatPart = p.humanoid.SeatPart
-	local seatWeld = if seatPart then seatPart:FindFirstChild("SeatWeld") else nil
-	if seatWeld then
-		seatWeld:Destroy()
-	end
 	local body = p.model:FindFirstChild("HumanoidRootPart")
 	if body and body:IsA("BasePart") then
-		destroyBodyWeld(body, "StandWeld")
-		destroyBodyWeld(body, "WalkWeld")
+		detachFromBus(p, body)
 		body.Anchored = false
+	else
+		local seatPart = p.humanoid.SeatPart
+		local seatWeld = if seatPart then seatPart:FindFirstChild("SeatWeld") else nil
+		if seatWeld then
+			seatWeld:Destroy()
+		end
 	end
 	p.humanoid.PlatformStand = false
 	p.humanoid.AutoRotate = true
@@ -237,22 +280,27 @@ end
 function PassengerService:Clear()
 	for id, p in onboard do
 		p.walkToken += 1
-		stopWalkAnim(p)
+		unseat(p)
 		passengerLeft:FireAllClients(id, "Vanished")
 		p.model:Destroy()
 	end
 	table.clear(onboard)
 	for _, p in exiting do
 		p.walkToken += 1
-		stopWalkAnim(p)
+		unseat(p)
 		p.model:Destroy()
 	end
 	table.clear(exiting)
 	table.clear(reserved)
+	table.clear(vacating)
 	for _, list in waiting do
 		for _, p in list do
 			p.walkToken += 1
 			stopWalkAnim(p)
+			if p.seat then
+				reserved[p.seat] = nil
+				p.seat = nil
+			end
 			p.model:Destroy()
 		end
 		table.clear(list)
@@ -364,6 +412,21 @@ function PassengerService:Start()
 	local passengerBoarded = Remotes.Event("PassengerBoarded")
 	local currentStop: number? = nil
 	local doorsOpen = false
+	local boardNowSeq = 0
+
+	local groupOk = pcall(function()
+		if not PhysicsService:IsCollisionGroupRegistered(WALK_COLLISION_GROUP) then
+			PhysicsService:RegisterCollisionGroup(WALK_COLLISION_GROUP)
+		end
+		PhysicsService:CollisionGroupSetCollidable(WALK_COLLISION_GROUP, "Default", false)
+		PhysicsService:CollisionGroupSetCollidable(WALK_COLLISION_GROUP, WALK_COLLISION_GROUP, false)
+	end)
+	walkGroupReady = groupOk
+
+	-- Сварка пассажира к автобусу может сбросить NetworkOwner на «авто»: возвращаем серверу сразу, не ждя кадра RouteService.
+	local function claimBusOwner()
+		pcall(root.SetNetworkOwner, root, nil)
+	end
 
 	-- Точки дверных проёмов в координатах автобуса снимаем один раз при старте (пока двери закрыты:
 	-- открытая дверь отъезжает назад на свою ширину).
@@ -398,11 +461,11 @@ function PassengerService:Start()
 		if taken >= Config.MAX_PASSENGERS_ON_BUS then
 			return nil
 		end
-		-- Сначала полностью пустые места, затем те, с которых выходящие ещё встают.
+		-- Сначала полностью пустые места (без выходящего и SeatWeld), затем те, с которых выходящие ещё встают.
 		local fallback: Seat? = nil
 		for _, seat in seatsFolder:GetChildren() do
 			if seat:IsA("Seat") and not reserved[seat] then
-				if not seat.Occupant then
+				if not vacating[seat] and not seat.Occupant and not seat:FindFirstChild("SeatWeld") then
 					return seat
 				elseif not fallback then
 					fallback = seat
@@ -493,13 +556,7 @@ function PassengerService:Start()
 		if not (body and body:IsA("BasePart")) then
 			return false
 		end
-		destroyBodyWeld(body, "WalkWeld")
-		destroyBodyWeld(body, "StandWeld")
-		local seatPart = p.humanoid.SeatPart
-		local seatWeld = if seatPart then seatPart:FindFirstChild("SeatWeld") else nil
-		if seatWeld then
-			seatWeld:Destroy()
-		end
+		detachFromBus(p, body)
 		setWalkingPhysics(p, body)
 		body.Anchored = true
 		startWalkAnim(p, speed)
@@ -534,13 +591,7 @@ function PassengerService:Start()
 		if not (body and body:IsA("BasePart")) then
 			return false
 		end
-		destroyBodyWeld(body, "WalkWeld")
-		destroyBodyWeld(body, "StandWeld")
-		local seatPart = p.humanoid.SeatPart
-		local seatWeld = if seatPart then seatPart:FindFirstChild("SeatWeld") else nil
-		if seatWeld then
-			seatWeld:Destroy()
-		end
+		detachFromBus(p, body)
 		setWalkingPhysics(p, body)
 		body.Anchored = false -- важно до приварки к root, иначе якорь остановит автобус
 		local pos = root.CFrame:PointToObjectSpace(body.Position)
@@ -549,6 +600,8 @@ function PassengerService:Start()
 		local facing = if flatLook.Magnitude > 1e-3 then flatLook.Unit else Vector3.new(0, 0, -1)
 		local initialLocal = CFrame.lookAt(pos, pos + facing)
 		body.CFrame = root.CFrame * initialLocal
+		body.AssemblyLinearVelocity = root.AssemblyLinearVelocity
+		body.AssemblyAngularVelocity = root.AssemblyAngularVelocity
 		local weld = Instance.new("Weld")
 		weld.Name = "WalkWeld"
 		weld.Part0 = root
@@ -556,6 +609,7 @@ function PassengerService:Start()
 		weld.C0 = initialLocal
 		weld.C1 = CFrame.identity
 		weld.Parent = body
+		claimBusOwner()
 		startWalkAnim(p, speed)
 		local completed = true
 		for _, target in waypoints do
@@ -587,6 +641,23 @@ function PassengerService:Start()
 		return completed
 	end
 
+	local function attachStandWeld(p: Passenger, body: BasePart, offset: CFrame)
+		detachFromBus(p, body)
+		setWalkingPhysics(p, body)
+		setCollisionGroup(p.model, "Default")
+		body.Anchored = false
+		p.model:PivotTo(root.CFrame * offset)
+		body.AssemblyLinearVelocity = root.AssemblyLinearVelocity
+		body.AssemblyAngularVelocity = root.AssemblyAngularVelocity
+		p.humanoid.AutoRotate = false
+		p.humanoid.PlatformStand = true -- иначе Humanoid держит равновесие силами и толкает автобус, к которому приварен
+		local weld = Instance.new("WeldConstraint")
+		weld.Name = "StandWeld"
+		weld.Part0, weld.Part1 = root, body
+		weld.Parent = body
+		claimBusOwner()
+	end
+
 	local standing = 0
 	standNow = function(id: string)
 		local p = onboard[id]
@@ -608,16 +679,8 @@ function PassengerService:Start()
 		if p.walkingToSeat then
 			return -- сам дойдёт по проходу в walkToSeatOrStand
 		end
-		unseat(p)
-		setWalkingPhysics(p, body)
-		body.Anchored = false
-		p.model:PivotTo(root.CFrame * targetCF)
-		p.humanoid.AutoRotate = false
-		p.humanoid.PlatformStand = true -- иначе Humanoid держит равновесие силами и толкает автобус, к которому приварен
-		local weld = Instance.new("WeldConstraint")
-		weld.Name = "StandWeld"
-		weld.Part0, weld.Part1 = root, body
-		weld.Parent = body
+		stopWalkAnim(p)
+		attachStandWeld(p, body, targetCF)
 	end
 
 	-- Пройти от порога двери по проходу к забронированному месту (или в конец салона для Standing) и сесть.
@@ -650,27 +713,98 @@ function PassengerService:Start()
 			return false
 		end
 		stopWalkAnim(p)
-		if p.standing and p.standOffset then
-			body.Anchored = false
-			p.model:PivotTo(root.CFrame * p.standOffset)
-			p.humanoid.AutoRotate = false
-			p.humanoid.PlatformStand = true
-			local weld = Instance.new("WeldConstraint")
-			weld.Name = "StandWeld"
-			weld.Part0, weld.Part1 = root, body
-			weld.Parent = body
-		elseif p.seat and p.seat.Parent then
+
+		local function fallbackStand()
+			local z = math.clamp(root.CFrame:PointToObjectSpace(body.Position).Z, -10, AISLE_BACK_Z)
+			attachStandWeld(p, body, CFrame.new(aisleX, cabinY, z))
+		end
+
+		local function trySit(seat: Seat): boolean
+			if seat.Occupant ~= nil or seat:FindFirstChild("SeatWeld") ~= nil then
+				-- Ждём, пока выходящий освободит сиденье, удерживая вошедшего в автобусе сваркой.
+				detachFromBus(p, body)
+				body.Anchored = false
+				body.AssemblyLinearVelocity = root.AssemblyLinearVelocity
+				body.AssemblyAngularVelocity = root.AssemblyAngularVelocity
+				local hold = Instance.new("Weld")
+				hold.Name = "WalkWeld"
+				hold.Part0 = root
+				hold.Part1 = body
+				hold.C0 = root.CFrame:ToObjectSpace(body.CFrame)
+				hold.C1 = CFrame.identity
+				hold.Parent = body
+				claimBusOwner()
+				local deadline = os.clock() + SEAT_WAIT_TIMEOUT
+				while (seat.Occupant ~= nil or seat:FindFirstChild("SeatWeld") ~= nil) and os.clock() < deadline do
+					RunService.Heartbeat:Wait()
+					if onboard[p.id] ~= p or p.walkToken ~= token or not p.model.Parent or not seat.Parent then
+						if hold.Parent then
+							hold:Destroy()
+						end
+						return false
+					end
+				end
+				if hold.Parent then
+					hold:Destroy()
+				end
+			end
+			if seat.Occupant ~= nil or seat:FindFirstChild("SeatWeld") ~= nil then
+				return false
+			end
+			detachFromBus(p, body)
+			setCollisionGroup(p.model, "Default")
 			body.Anchored = false
 			p.humanoid.PlatformStand = false
 			p.humanoid.AutoRotate = true
-			p.model:PivotTo(p.seat.CFrame * CFrame.new(0, 2, 0))
-			p.seat:Sit(p.humanoid)
+			for _ = 1, SEAT_SIT_RETRIES do
+				if onboard[p.id] ~= p or p.walkToken ~= token or not p.model.Parent or not seat.Parent then
+					return false
+				end
+				if seat.Occupant ~= nil and seat.Occupant ~= p.humanoid then
+					return false
+				end
+				body.AssemblyLinearVelocity = root.AssemblyLinearVelocity
+				body.AssemblyAngularVelocity = root.AssemblyAngularVelocity
+				p.model:PivotTo(seat.CFrame * CFrame.new(0, 2, 0))
+				seat:Sit(p.humanoid)
+				claimBusOwner()
+				if p.humanoid.SeatPart == seat then
+					return true
+				end
+				RunService.Heartbeat:Wait()
+			end
+			return p.humanoid.SeatPart == seat
 		end
-		return true
+
+		if p.standing and p.standOffset then
+			attachStandWeld(p, body, p.standOffset)
+		elseif p.seat and p.seat.Parent then
+			local seated = trySit(p.seat)
+			if not seated and onboard[p.id] == p and p.walkToken == token and p.model.Parent then
+				reserved[p.seat] = nil
+				p.seat = nil
+				local alt = freeSeat()
+				if alt and not vacating[alt] and not alt.Occupant and not alt:FindFirstChild("SeatWeld") then
+					reserved[alt] = true
+					p.seat = alt
+					seated = trySit(alt)
+				end
+				if not seated and onboard[p.id] == p and p.walkToken == token and p.model.Parent then
+					if p.seat then
+						reserved[p.seat] = nil
+						p.seat = nil
+					end
+					fallbackStand()
+				end
+			end
+		else
+			fallbackStand()
+		end
+		return onboard[p.id] == p and p.walkToken == token and p.model.Parent ~= nil
 	end
 
 	local function board(p: Passenger, stop: number, delaySec: number?)
-		if p.boarding or p.seat or not p.model.Parent then
+		if p.boarding or p.seat or p.runner or onboard[p.id] or exiting[p.id] or not p.model.Parent then
 			return
 		end
 		local seat = freeSeat()
@@ -687,20 +821,24 @@ function PassengerService:Start()
 				task.wait(delaySec)
 			end
 			if not (p.model.Parent and p.walkToken == token and doorsOpen and currentStop == stop and p.seat == seat) then
-				if p.seat == seat then
-					reserved[seat] = nil
-					p.seat = nil
+				if p.walkToken == token then
+					if p.seat == seat then
+						reserved[seat] = nil
+						p.seat = nil
+					end
+					p.boarding = nil
 				end
-				p.boarding = nil
 				return
 			end
 			local body = p.model:FindFirstChild("HumanoidRootPart")
 			if not (body and body:IsA("BasePart")) then
-				if p.seat == seat then
-					reserved[seat] = nil
-					p.seat = nil
+				if p.walkToken == token then
+					if p.seat == seat then
+						reserved[seat] = nil
+						p.seat = nil
+					end
+					p.boarding = nil
 				end
-				p.boarding = nil
 				return
 			end
 			local doorLocal = nearestDoorLocal(body.Position)
@@ -714,13 +852,15 @@ function PassengerService:Start()
 			local list = waiting[stop]
 			local index = if list then table.find(list, p) else nil
 			if not (p.model.Parent and index and doorsOpen and currentStop == stop and p.seat == seat and p.walkToken == token) then
-				stopWalkAnim(p)
-				if p.seat == seat then
-					reserved[seat] = nil -- не успел дойти: двери закрылись или рейс сброшен
-					p.seat = nil
-					log(`Остановка {stop}: пассажир не успел сесть`)
+				if p.walkToken == token then
+					stopWalkAnim(p)
+					if p.seat == seat then
+						reserved[seat] = nil -- не успел дойти: двери закрылись или рейс сброшен
+						p.seat = nil
+						log(`Остановка {stop}: пассажир не успел сесть`)
+					end
+					p.boarding = nil
 				end
-				p.boarding = nil
 				return
 			end
 			table.remove(waiting[stop], index)
@@ -784,7 +924,8 @@ function PassengerService:Start()
 		if seat then
 			reserved[seat] = true
 		end
-		local doorLocal = doorOpenings[math.random(#doorOpenings)]
+		boardNowSeq += 1
+		local doorLocal = doorOpenings[((boardNowSeq - 1) % #doorOpenings) + 1]
 		local outsideLocal = CFrame.new(doorLocal.X + DOOR_STEP_OUT, standHeight(p, body), doorLocal.Z)
 		model:PivotTo(root.CFrame * outsideLocal * CFrame.Angles(0, math.pi / 2, 0))
 		model.Parent = passengersFolder
@@ -825,6 +966,7 @@ function PassengerService:Start()
 		if not (id and p and p.id == id and spawnPart and spawnPart:IsA("BasePart") and body and body:IsA("BasePart")) then
 			return
 		end
+		p.runner = true
 		local start = spawnPart.CFrame * CFrame.new(0, spawnPart.Size.Y / 2 + 3, spawnPart.Size.Z / 2 + RUNNER_DISTANCE)
 		local doorLocal = nearestDoorLocal(start.Position)
 		local outsideWorld = root.CFrame:PointToWorldSpace(Vector3.new(doorLocal.X + DOOR_STEP_OUT, standHeight(p, body), doorLocal.Z))
@@ -837,13 +979,16 @@ function PassengerService:Start()
 		local reached = walkWorld(p, { outsideWorld }, runnerSpeed, token, function()
 			return p.model.Parent ~= nil and not onboard[p.id] and not p.boarding
 		end)
+		p.runner = nil
 		if reached and p.model.Parent and not onboard[p.id] and not p.boarding and doorsOpen and currentStop == stop then
 			board(p, stop, 0) -- уже у двери: садится сразу, если двери открыты и есть место
 		end
-		if not onboard[p.id] and not doorsOpen then
+		if not onboard[p.id] then
 			stopWalkAnim(p)
-			log(`Остановка {stop}: опоздавший не успел — двери закрыли`)
-			onMissed()
+			if not doorsOpen then
+				log(`Остановка {stop}: опоздавший не успел — двери закрыли`)
+				onMissed()
+			end
 		end
 	end
 
@@ -852,8 +997,9 @@ function PassengerService:Start()
 		exiting[p.id] = p
 		passengerLeft:FireAllClients(p.id, reason)
 		log(`{reason}: пассажир покинул автобус`)
-		if p.seat then
-			reserved[p.seat] = nil
+		local prevSeat = p.seat
+		if prevSeat then
+			reserved[prevSeat] = nil
 			p.seat = nil
 		end
 		p.model.Parent = map -- из папки Passengers: инструменты кондуктора на него больше не действуют
@@ -887,10 +1033,16 @@ function PassengerService:Start()
 			return
 		end
 
+		if prevSeat then
+			vacating[prevSeat] = true
+		end
 		local stopAtExit = currentStop
 		task.spawn(function()
 			if delaySec and delaySec > 0 then
 				task.wait(delaySec)
+			end
+			if prevSeat then
+				vacating[prevSeat] = nil
 			end
 			if not p.model.Parent or p.walkToken ~= token then
 				exiting[p.id] = nil
@@ -923,10 +1075,12 @@ function PassengerService:Start()
 			end)
 			if steppedOut and p.model.Parent and p.walkToken == token then
 				local awayWorld = body.Position + root.CFrame.RightVector * EXIT_WALK_DIST
-				local zone = if stopAtExit then zones[stopAtExit] else nil
-				local spawnPart = if zone then zone:FindFirstChild("Spawn") else nil
-				if spawnPart and spawnPart:IsA("BasePart") then
-					awayWorld = Vector3.new(awayWorld.X, spawnPart.Position.Y + spawnPart.Size.Y / 2 + sh, awayWorld.Z)
+				if stopAtExit ~= nil and currentStop == stopAtExit then
+					local zone = zones[stopAtExit]
+					local spawnPart = if zone then zone:FindFirstChild("Spawn") else nil
+					if spawnPart and spawnPart:IsA("BasePart") then
+						awayWorld = Vector3.new(awayWorld.X, spawnPart.Position.Y + spawnPart.Size.Y / 2 + sh, awayWorld.Z)
+					end
 				end
 				walkWorld(p, { awayWorld }, NPC_WALK_SPEED, token, function()
 					return p.model.Parent ~= nil
@@ -978,7 +1132,24 @@ function PassengerService:Start()
 	route.DoorsChanged:Connect(function(open: boolean)
 		doorsOpen = open
 		local stop = currentStop
-		if not (open and stop) then
+		if not open then
+			local list = if stop then waiting[stop] else nil
+			if list then
+				for _, p in table.clone(list) do
+					if p.boarding and not p.runner then
+						p.walkToken += 1
+						stopWalkAnim(p)
+						if p.seat then
+							reserved[p.seat] = nil
+							p.seat = nil
+						end
+						p.boarding = nil
+					end
+				end
+			end
+			return
+		end
+		if not stop then
 			return
 		end
 		-- Сначала выходят (освобождают места): кому сюда, и кто проехал свою остановку при закрытых дверях.
