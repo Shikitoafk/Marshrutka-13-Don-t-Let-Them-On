@@ -69,12 +69,18 @@ function Mirror.new(viewport: ViewportFrame)
 		viewport.LightDirection = marker.CFrame:VectorToWorldSpace(CABIN_LIGHT_DIRECTION)
 		viewport.LightColor = cabinLightColor(bus)
 		local seen: { [BasePart]: boolean } = {}
+		local art = bus:FindFirstChild("Marshrutka13")
+		local gazelle = if art then art:FindFirstChild("GazelleV2") else nil
 		local function copyVisibleChildren(parent: Instance)
 			for _, child in parent:GetChildren() do
 				if child == marker or (child:IsA("Model") and child:GetAttribute("HiddenInMirror") == true) then
 					continue
 				end
-				if child:IsA("BasePart") and child.Transparency < 1 then
+				-- These two Gazelle meshes cover the view from the fixed mirror marker.
+				-- Keep the lining, seats and doors in the viewport, and leave the live bus unchanged.
+				local blocksMirror = parent == gazelle and child:IsA("MeshPart")
+					and (child.Name == "GX_Enamel" or child.Name == "GX_Headliner")
+				if child:IsA("BasePart") and child.Transparency < 1 and not blocksMirror then
 					local copy = copies[child]
 					if not copy then
 						local newCopy = clonePart(child)
