@@ -8,7 +8,7 @@ local ENAMEL = Color3.fromRGB(228, 182, 89)
 local GRAPHITE = Color3.fromRGB(61, 55, 46)
 local CLOTH = Color3.fromRGB(117, 38, 48)
 local HEM = Color3.fromRGB(182, 107, 64)
-local AMBER = Color3.fromRGB(249, 157, 89)
+local AMBER = Color3.fromRGB(237, 167, 112)
 
 local function panel(parent: Instance, anchor: BasePart, name: string, size: Vector3, offset: CFrame, color: Color3): Part
 	local part = Instance.new("Part")
@@ -78,18 +78,18 @@ function BusCabin.prepare(bus: Model, root: BasePart, shell: Model)
 		local fixture = light.Parent
 		if not (light:IsA("PointLight") and fixture and fixture:IsA("BasePart")) then continue end
 		local localPosition = root.CFrame:PointToObjectSpace(fixture.Position)
-		local at = CFrame.new(localPosition.X, 9.71, localPosition.Z)
-		panel(shell, root, "AmberLampHousing", Vector3.new(1.86, .18, .74), at, GRAPHITE)
-		local lens = panel(shell, root, "AmberDiffuser", Vector3.new(1.58, .13, .56), at * CFrame.new(0, -.105, 0), Color3.fromRGB(224, 112, 34))
+		local at = CFrame.new(localPosition.X, 10.02, localPosition.Z)
+		panel(shell, root, "AmberLampHousing", Vector3.new(1.86, .11, .74), at, GRAPHITE)
+		local lens = panel(shell, root, "AmberDiffuser", Vector3.new(1.58, .075, .56), at * CFrame.new(0, -.075, 0), Color3.fromRGB(183, 100, 44))
 		lens.Material = Enum.Material.Neon
 		-- Keep the original lamp and light in the contract subtree. Move the emission
 		-- point below the lining so low graphics settings can light the cabin too.
 		local emitter = Instance.new("Attachment")
 		emitter.Name = "GXEmitter"
-		emitter.Position = fixture.CFrame:PointToObjectSpace((root.CFrame * at * CFrame.new(0, -.29, 0)).Position)
+		emitter.Position = fixture.CFrame:PointToObjectSpace((root.CFrame * at * CFrame.new(0, -.23, 0)).Position)
 		emitter.Parent = fixture
 		light.Parent = emitter
-		light.Color, light.Range, light.Brightness, light.Shadows = AMBER, 10.8, .55, false
+		light.Color, light.Range, light.Brightness, light.Shadows = AMBER, 9.6, .39, false
 		local source = Instance.new("ObjectValue")
 		source.Name, source.Value, source.Parent = "LightSource", light, lens
 		CollectionService:AddTag(lens, "GXAmberDiffuser")

@@ -62,9 +62,17 @@ function BusExterior.prepare(bus: Model, root: BasePart, art: Model)
 			exterior:Destroy()
 			return
 		end
-		mesh.CFrame = root.CFrame * mesh.CFrame
+		local pose = mesh.CFrame
 		if mesh.Name == "GX_Lining" then mesh.Color = Color3.fromRGB(151, 148, 141) end
-		if mesh.Name == "GX_Headliner" then mesh.Color = Color3.fromRGB(118, 121, 116) end
+		if mesh.Name == "GX_Headliner" then
+			mesh.Color = Color3.fromRGB(118, 121, 116)
+			-- Pull the visible liner up toward its fixed top edge. The outer
+			-- shell and the gameplay roof, seats and camera pose stay in place.
+			local inset = mesh.Size.Y * .42
+			mesh.Size -= Vector3.new(0, inset, 0)
+			pose += Vector3.new(0, inset * .5, 0)
+		end
+		mesh.CFrame = root.CFrame * pose
 		mesh.CanCollide, mesh.CanTouch, mesh.CanQuery = false, false, false
 		mesh.Massless, mesh.Anchored = true, false
 		local weld = Instance.new("WeldConstraint")

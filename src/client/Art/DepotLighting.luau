@@ -8,14 +8,14 @@ function DepotLighting.applyBase(): BloomEffect
 	Lighting.Brightness = 1.65
 	Lighting.Ambient = Color3.fromRGB(105, 111, 126)
 	Lighting.OutdoorAmbient = Color3.fromRGB(56, 69, 94)
-	Lighting.ExposureCompensation = .38
+	Lighting.ExposureCompensation = .28
 	Lighting.FogColor = Color3.fromRGB(32, 43, 66)
 	Lighting.FogStart, Lighting.FogEnd = 82, 205
 
 	local air = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere")
-	air.Color = Color3.fromRGB(63, 81, 115)
+	air.Color = Color3.fromRGB(69, 87, 116)
 	air.Decay = Color3.fromRGB(34, 42, 66)
-	air.Density, air.Haze, air.Glare, air.Offset = .27, .85, 0, .14
+	air.Density, air.Haze, air.Glare, air.Offset = .30, 1.04, 0, .14
 	air.Parent = Lighting
 
 	local sky = Lighting:FindFirstChildOfClass("Sky") or Instance.new("Sky")

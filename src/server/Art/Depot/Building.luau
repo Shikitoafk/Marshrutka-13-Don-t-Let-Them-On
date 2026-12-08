@@ -7,6 +7,7 @@ local LOWER_WALL = Color3.fromRGB(47, 77, 76)
 local MARKING = Color3.fromRGB(208, 167, 82)
 local SNOW = Color3.fromRGB(184, 209, 231)
 local AMBER = Color3.fromRGB(236, 186, 125)
+local YARD_WIDTH, YARD_LENGTH = 135, 110
 
 function Building.part(parent: Instance, name: string, size: Vector3, frame: CFrame, color: Color3, material: Enum.Material, solid: boolean?): Part
 	local piece = Instance.new("Part")
@@ -132,9 +133,32 @@ end
 
 local function yard(parent: Instance, frame: CFrame, halfZ: number)
 	local entry = frame * CFrame.new(0, 0, -halfZ)
-	Building.part(parent, "SnowYard", Vector3.new(135, .55, 110), entry * CFrame.new(0, -.29, -55), SNOW, Enum.Material.Snow, true)
+	Building.part(parent, "SnowYard", Vector3.new(YARD_WIDTH, .55, YARD_LENGTH),
+		entry * CFrame.new(0, -.29, -YARD_LENGTH / 2), SNOW, Enum.Material.Snow, true)
 	Building.part(parent, "YardLane", Vector3.new(12, .028, 98), entry * CFrame.new(0, .017, -49), Color3.fromRGB(62, 77, 94), Enum.Material.Asphalt)
+	local wall = Color3.fromRGB(91, 102, 108)
+	local coping = SNOW:Lerp(Color3.fromRGB(94, 118, 149), .29)
+	local boundary = YARD_WIDTH / 2 - 2.5
+	local function fence(pose: CFrame, width: number)
+		Building.part(parent, "YardWall", Vector3.new(width, 5.4, .48), pose * CFrame.new(0, 2.7, 0), wall, Enum.Material.Concrete, true)
+		Building.part(parent, "SnowCoping", Vector3.new(width + .08, .18, .72), pose * CFrame.new(0, 5.43, 0), coping, Enum.Material.Snow)
+		local bays = math.ceil(width / 18)
+		for i = 0, bays do
+			local x = (i / bays - .5) * (width - .88)
+			Building.part(parent, "YardPier", Vector3.new(.64, 5.64, .83), pose * CFrame.new(x, 2.82, .04), STEEL, Enum.Material.Concrete)
+			Building.part(parent, "PierSnow", Vector3.new(.89, .14, .96), pose * CFrame.new(x, 5.70, .04), SNOW, Enum.Material.Snow)
+		end
+	end
+	fence(entry * CFrame.new(0, 0, -YARD_LENGTH + 2), boundary * 2)
+	local eastWest = YARD_LENGTH - 3
 	for _, side in { -1, 1 } do
+		fence(entry * CFrame.new(side * boundary, 0, -1 - eastWest / 2) * CFrame.Angles(0, math.pi / 2), eastWest)
+		local shoulder = boundary - 11
+		fence(entry * CFrame.new(side * shoulder, 0, -1), (boundary - shoulder) * 2)
+		local apron = entry * CFrame.new(side * 13.25, .45, -5.5)
+		Building.part(parent, "DepotBollard", Vector3.new(.44, 1.85, .44), apron, Color3.fromRGB(89, 111, 115), Enum.Material.Metal, true)
+		Building.part(parent, "BollardBand", Vector3.new(.46, .25, .46), apron * CFrame.new(0, .62, 0),
+			Color3.fromRGB(179, 135, 67), Enum.Material.SmoothPlastic)
 		for i = 1, 6 do
 			local x = side * (8 + i % 3 * 3.2)
 			local z = -6 - i * 12.5
@@ -162,6 +186,7 @@ local function yard(parent: Instance, frame: CFrame, halfZ: number)
 		Building.part(parent, "YardLampPost", Vector3.new(.3, 10.3, .3), entry * CFrame.new(-8, 5.1, z), STEEL, Enum.Material.Metal)
 		lamp(parent, entry * CFrame.new(-7, 10.1, z), 2, 24, .9, Color3.fromRGB(156, 188, 228))
 	end
+	lamp(parent, entry * CFrame.new(0, 10.25, -2.8), 4.2, 24, .9, Color3.fromRGB(215, 177, 132))
 end
 
 function Building.make(parent: Instance, frame: CFrame, floorSize: Vector3)
