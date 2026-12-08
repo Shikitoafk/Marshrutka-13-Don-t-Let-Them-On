@@ -12,6 +12,28 @@ local TRIM = Color3.fromRGB(54, 58, 62)
 local PAINT = Color3.fromRGB(228, 182, 89)
 local WINDOW = Color3.fromRGB(145, 163, 173)
 
+local function hideSpawnSurface(spawn: SpawnLocation)
+	spawn.Transparency, spawn.CastShadow = 1, false
+	for _, child in spawn:GetChildren() do
+		if child:IsA("Decal") then child.Transparency = 1 end
+	end
+end
+
+local function hideTemplateSpawn(floor: BasePart)
+	local spawn = Workspace:FindFirstChild("SpawnLocation")
+	if not (spawn and spawn:IsA("SpawnLocation") and spawn.Anchored and spawn.Neutral
+		and spawn.Material == Enum.Material.Plastic and spawn.Color == Color3.fromRGB(163, 162, 165)
+		and spawn.Shape == Enum.PartType.Block and spawn.Size.Y == 1) then return end
+	local at = floor.CFrame:PointToObjectSpace(spawn.Position)
+	-- The old template pad intersects the depot floor. Remove its raised
+	-- surface once the real floor exists, while keeping the spawn available.
+	if math.abs(at.X) + spawn.Size.X / 2 > floor.Size.X / 2
+		or math.abs(at.Z) + spawn.Size.Z / 2 > floor.Size.Z / 2
+		or math.abs(at.Y - floor.Size.Y / 2 - spawn.Size.Y / 2) > .1 then return end
+	hideSpawnSurface(spawn)
+	spawn.CanCollide, spawn.CanQuery = false, false
+end
+
 local function parkGazelle(template: Model, parent: Instance, body: BasePart, index: number)
 	local visual = template:Clone()
 	visual.Name = `Gazelle{index}`
@@ -97,7 +119,8 @@ function Depot:Start()
 		bay.body.Transparency, bay.body.CastShadow = 1, false
 		bay.door.Transparency, bay.door.CastShadow = 1, false
 	end
-	spawn.Transparency, spawn.CastShadow = 1, false
+	hideSpawnSurface(spawn)
+	if floor.CanCollide then hideTemplateSpawn(floor) end
 	floor.Color, floor.Material = Color3.fromRGB(105, 107, 106), Enum.Material.Concrete
 end
 

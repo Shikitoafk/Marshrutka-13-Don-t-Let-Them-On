@@ -106,7 +106,7 @@ local function pitchedRoof(parent: Instance, frame: CFrame, floorSize: Vector3, 
 	for _, side in { -1, 1 } do
 		local slope = frame * CFrame.new(side * half * .5, eaves + rise * .5, 0) * CFrame.Angles(0, 0, -side * pitch)
 		Building.part(parent, "RoofSlope", Vector3.new(span + .62, .42, floorSize.Z + 1.1), slope,
-			Color3.fromRGB(106, 114, 118), Enum.Material.Metal)
+			Color3.fromRGB(106, 114, 118), Enum.Material.Metal, true)
 	end
 	local beamColor = Color3.fromRGB(85, 100, 103)
 	local function brace(a: Vector3, b: Vector3, size: number)

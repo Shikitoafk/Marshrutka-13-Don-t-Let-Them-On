@@ -5,6 +5,7 @@ local Workspace = game:GetService("Workspace")
 local StoryDepot = {}
 local DARK_METAL = Color3.fromRGB(45, 51, 48)
 local PAPER = Color3.fromRGB(202, 181, 127)
+local LOCKER_SPACING = 1.68
 local LOCKERS = {
 	{ name = "КИМ", color = Color3.fromRGB(103, 112, 68) },
 	{ name = "ТОКТАРОВ", color = Color3.fromRGB(105, 115, 76) },
@@ -119,9 +120,14 @@ function StoryDepot:Start()
 	prop(art, "StaffWallTrim", Vector3.new(21, 2.2, .095), frame * CFrame.new(0, 1.12, .60),
 		Color3.fromRGB(62, 82, 74), Enum.Material.SmoothPlastic)
 	poster(art, frame * CFrame.new(-6.76, 4.18, .55))
+	local firstLocker = -4.78 + LOCKER_SPACING
 	for index in LOCKERS do
-		locker(art, frame * CFrame.new(-4.78 + index * 1.68, 0, 0), index)
+		locker(art, frame * CFrame.new(firstLocker + (index - 1) * LOCKER_SPACING, 0, 0), index)
 	end
+	local lockerSpan = (#LOCKERS - 1) * LOCKER_SPACING
+	local collider = prop(art, "LockerCollider", Vector3.new(lockerSpan + 1.65, 5.96, 1.38),
+		frame * CFrame.new(firstLocker + lockerSpan / 2, 3.08, -.085), DARK_METAL)
+	collider.Transparency, collider.CanCollide, collider.CanQuery = 1, true, true
 	local spots = Instance.new("Folder")
 	spots.Name = "NoteSpots"
 	for shift = 2, 5 do
