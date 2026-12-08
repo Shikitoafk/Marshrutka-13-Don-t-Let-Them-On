@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -15,6 +16,7 @@ local HowToPlay = require(script.Parent.Parent.HowToPlay)
 local DepotPages = require(script.Parent.Parent.DepotPages)
 
 local LobbyController = {}
+local acknowledgeArrival: (() -> ())? = nil
 
 local PANEL_COLOR = Color3.fromRGB(21, 28, 39)
 local ROW_COLOR = Color3.fromRGB(32, 43, 58)
@@ -22,6 +24,7 @@ local TEXT_COLOR = Color3.fromRGB(250, 244, 231)
 local MUTED_COLOR = Color3.fromRGB(193, 207, 225)
 local AMBER_COLOR = Color3.fromRGB(246, 198, 110)
 local READY_COLOR = Color3.fromRGB(147, 223, 177)
+local READY_ACK_TIMEOUT = 2
 
 type ReadyByUserId = { [string]: boolean }
 type LobbyData = {
@@ -31,6 +34,35 @@ type LobbyData = {
 	Leader: number?,
 }
 type Progress = { UnlockedNight: number, BestStars: { [string]: number } }
+
+local function getArrivalNight(player: Player): number?
+	local places = Config.PLACE_IDS
+	if RunService:IsStudio() or places.Lobby <= 0 or places.Game <= 0
+		or places.Lobby == places.Game or game.PlaceId ~= places.Game then
+		return nil
+	end
+
+	-- The client checks the arrival payload before sending a boolean. RoundService
+	-- verifies the source place, universe and party independently.
+	local data: unknown = TeleportService:GetLocalPlayerTeleportData()
+	if type(data) ~= "table" then return nil end
+	local departure = data :: { Night: unknown, Host: unknown, Members: unknown }
+	local night, members = departure.Night, departure.Members
+	if type(night) ~= "number" or night % 1 ~= 0 or not Nights[night] or type(members) ~= "table" then
+		return nil
+	end
+	local party = members :: { unknown }
+	if #party < 1 or #party > Config.MAX_PLAYERS_PER_BUS or party[1] ~= departure.Host then
+		return nil
+	end
+	local seen: { [number]: boolean } = {}
+	for index = 1, #party do
+		local id = party[index]
+		if type(id) ~= "number" or id % 1 ~= 0 or id < 1 or seen[id] then return nil end
+		seen[id] = true
+	end
+	return if seen[player.UserId] then night else nil
+end
 
 local function roundCorners(gui: GuiObject, radius: number)
 	local corner = Instance.new("UICorner")
@@ -275,8 +307,11 @@ function LobbyController:Start()
 		return
 	end
 
+	local arrivalNight = getArrivalNight(localPlayer)
 	local state = "Lobby"
 	local readyByUserId: ReadyByUserId = {}
+	local requestedReady: boolean? = nil
+	local readyRequest = 0
 	local countdownEndsAt: number? = nil
 	local tickConnection: RBXScriptConnection? = nil
 	local rows: { Frame } = {}
@@ -361,6 +396,15 @@ function LobbyController:Start()
 		end
 	end
 
+	local function updateReadyButton()
+		local isReady = readyByUserId[localUserId] == true
+		local waiting = requestedReady ~= nil
+		readyButton.Interactable = not waiting
+		readyButton.Text = Strings.get(if waiting then "meta.loading" elseif isReady then "lobby.unready" else "lobby.ready")
+		readyButton.BackgroundColor3 = if waiting or isReady then ROW_COLOR else AMBER_COLOR
+		readyButton.TextColor3 = if waiting or isReady then TEXT_COLOR else PANEL_COLOR
+	end
+
 	local function updateRoster(leavingPlayer: Player?)
 		for _, row in rows do
 			row:Destroy()
@@ -380,24 +424,26 @@ function LobbyController:Start()
 			end
 		end
 
-		local isReady = readyByUserId[localUserId] == true
-		readyButton.Text = Strings.get(if isReady then "lobby.unready" else "lobby.ready")
-		readyButton.BackgroundColor3 = if isReady then ROW_COLOR else AMBER_COLOR
-		readyButton.TextColor3 = if isReady then TEXT_COLOR else PANEL_COLOR
+		updateReadyButton()
 	end
 
 	local function applyRoundState(nextState: string, data: LobbyData?)
 		local previousState = state
 		state = nextState
 		screen.Enabled = state == "Lobby" or state == "Countdown"
+		if not screen.Enabled then arrivalNight = nil end
+		title.Text = Strings.get(if arrivalNight then "lobby.arrival" else "lobby.title")
 		leaderId = if data then data.Leader else nil
 		local nextNight = if data then data.Night else nil
 		if type(nextNight) == "number" and Nights[nextNight] then
 			selectedNight = nextNight
 		elseif nextState == "Lobby" then
-			selectedNight = 1
+			selectedNight = arrivalNight or 1
 		end
 		readyByUserId = if screen.Enabled and data and type(data.Ready) == "table" then data.Ready else {}
+		if not screen.Enabled or (readyByUserId[localUserId] == true) == requestedReady then
+			requestedReady = nil
+		end
 		local deadline = if state == "Countdown" and data then data.CountdownEndsAt else nil
 		countdownEndsAt = if type(deadline) == "number" and deadline == deadline and math.abs(deadline) < math.huge
 			then deadline
@@ -417,6 +463,7 @@ function LobbyController:Start()
 			nightPanel.Visible = false
 			closePages()
 			closeTutorial()
+			panel.Visible = true
 		end
 	end
 
@@ -468,11 +515,34 @@ function LobbyController:Start()
 
 	local lobbyReady = Remotes.Event("LobbyReady")
 	Remotes.Event("RoundState").OnClientEvent:Connect(applyRoundState)
+	local function requestReady(value: boolean)
+		if not screen.Enabled or requestedReady ~= nil then return end
+		requestedReady = value
+		readyRequest += 1
+		local request = readyRequest
+		updateReadyButton()
+		lobbyReady:FireServer(value)
+		task.delay(READY_ACK_TIMEOUT, function()
+			if readyRequest == request and requestedReady ~= nil then
+				requestedReady = nil
+				updateReadyButton()
+			end
+		end)
+	end
 	readyButton.Activated:Connect(function()
-		if screen.Enabled then
-			lobbyReady:FireServer(readyByUserId[localUserId] ~= true)
-		end
+		requestReady(readyByUserId[localUserId] ~= true)
 	end)
+	if arrivalNight then
+		acknowledgeArrival = function()
+			if arrivalNight and readyByUserId[localUserId] ~= true then requestReady(true) end
+		end
+	end
+end
+
+function LobbyController:AfterStart()
+	local acknowledge = acknowledgeArrival
+	acknowledgeArrival = nil
+	if acknowledge then acknowledge() end
 end
 
 return LobbyController
