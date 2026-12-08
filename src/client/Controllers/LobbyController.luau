@@ -22,6 +22,7 @@ local TEXT_COLOR = Color3.fromRGB(250, 244, 231)
 local MUTED_COLOR = Color3.fromRGB(193, 207, 225)
 local AMBER_COLOR = Color3.fromRGB(246, 198, 110)
 local READY_COLOR = Color3.fromRGB(147, 223, 177)
+local READY_ACK_TIMEOUT = 2
 
 type ReadyByUserId = { [string]: boolean }
 type LobbyData = {
@@ -277,6 +278,8 @@ function LobbyController:Start()
 
 	local state = "Lobby"
 	local readyByUserId: ReadyByUserId = {}
+	local requestedReady: boolean? = nil
+	local readyRequest = 0
 	local countdownEndsAt: number? = nil
 	local tickConnection: RBXScriptConnection? = nil
 	local rows: { Frame } = {}
@@ -361,6 +364,15 @@ function LobbyController:Start()
 		end
 	end
 
+	local function updateReadyButton()
+		local isReady = readyByUserId[localUserId] == true
+		local waiting = requestedReady ~= nil
+		readyButton.Interactable = not waiting
+		readyButton.Text = Strings.get(if waiting then "meta.loading" elseif isReady then "lobby.unready" else "lobby.ready")
+		readyButton.BackgroundColor3 = if waiting or isReady then ROW_COLOR else AMBER_COLOR
+		readyButton.TextColor3 = if waiting or isReady then TEXT_COLOR else PANEL_COLOR
+	end
+
 	local function updateRoster(leavingPlayer: Player?)
 		for _, row in rows do
 			row:Destroy()
@@ -380,10 +392,7 @@ function LobbyController:Start()
 			end
 		end
 
-		local isReady = readyByUserId[localUserId] == true
-		readyButton.Text = Strings.get(if isReady then "lobby.unready" else "lobby.ready")
-		readyButton.BackgroundColor3 = if isReady then ROW_COLOR else AMBER_COLOR
-		readyButton.TextColor3 = if isReady then TEXT_COLOR else PANEL_COLOR
+		updateReadyButton()
 	end
 
 	local function applyRoundState(nextState: string, data: LobbyData?)
@@ -398,6 +407,9 @@ function LobbyController:Start()
 			selectedNight = 1
 		end
 		readyByUserId = if screen.Enabled and data and type(data.Ready) == "table" then data.Ready else {}
+		if not screen.Enabled or (readyByUserId[localUserId] == true) == requestedReady then
+			requestedReady = nil
+		end
 		local deadline = if state == "Countdown" and data then data.CountdownEndsAt else nil
 		countdownEndsAt = if type(deadline) == "number" and deadline == deadline and math.abs(deadline) < math.huge
 			then deadline
@@ -417,6 +429,7 @@ function LobbyController:Start()
 			nightPanel.Visible = false
 			closePages()
 			closeTutorial()
+			panel.Visible = true
 		end
 	end
 
@@ -469,9 +482,19 @@ function LobbyController:Start()
 	local lobbyReady = Remotes.Event("LobbyReady")
 	Remotes.Event("RoundState").OnClientEvent:Connect(applyRoundState)
 	readyButton.Activated:Connect(function()
-		if screen.Enabled then
-			lobbyReady:FireServer(readyByUserId[localUserId] ~= true)
-		end
+		if not screen.Enabled or requestedReady ~= nil then return end
+		local value = readyByUserId[localUserId] ~= true
+		requestedReady = value
+		readyRequest += 1
+		local request = readyRequest
+		updateReadyButton()
+		lobbyReady:FireServer(value)
+		task.delay(READY_ACK_TIMEOUT, function()
+			if readyRequest == request and requestedReady ~= nil then
+				requestedReady = nil
+				updateReadyButton()
+			end
+		end)
 	end)
 end
 

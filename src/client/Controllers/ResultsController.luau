@@ -23,6 +23,8 @@ local AMBER = Color3.fromRGB(246, 198, 110)
 local GOOD = Color3.fromRGB(147, 223, 177)
 local BAD = Color3.fromRGB(255, 156, 149)
 local TOAST_DURATION = 3
+local MAX_QUEUED_NOTICES = 4
+local DEPOT_ACK_TIMEOUT = 15
 
 local TOAST_COLORS: { [string]: Color3 } = {
 	Info = Color3.fromRGB(35, 65, 96),
@@ -30,6 +32,8 @@ local TOAST_COLORS: { [string]: Color3 } = {
 	Good = Color3.fromRGB(28, 83, 60),
 	Bad = Color3.fromRGB(118, 44, 50),
 }
+
+type Notice = { text: string, color: Color3, centerColor: Color3? }
 
 type Summary = { Won: boolean, Tenge: number, Caught: number, Mistakes: number, StopsReached: number, Night: number?, Stars: number?, Ending: string? }
 
@@ -117,8 +121,9 @@ function ResultsController:Start()
 	local isStudio = RunService:IsStudio()
 	local previewActions = isStudio and Workspace:GetAttribute("StudioResultsPreview") == true
 	local separateDepot = script.Parent:FindFirstChild("PartyController") ~= nil
-	local separateGame = not isStudio and Config.PLACE_IDS.Lobby ~= 0 and Config.PLACE_IDS.Game ~= 0
-		and game.PlaceId == Config.PLACE_IDS.Game
+	local places = Config.PLACE_IDS
+	local separateGame = not isStudio and places.Lobby > 0 and places.Game > 0
+		and places.Lobby ~= places.Game and game.PlaceId == places.Game
 	local results = screenGui(playerGui, "TripResults", 5)
 	results.Enabled = false
 
@@ -139,6 +144,18 @@ function ResultsController:Start()
 	roundCorners(panel)
 	constrain(panel, Vector2.zero, Vector2.new(490, 378))
 	panel.Parent = backdrop
+
+	local resultNotice = Instance.new("Frame")
+	resultNotice.Name = "ResultNotice"
+	resultNotice.Position = UDim2.new(0.06, 0, 0, 6)
+	resultNotice.Size = UDim2.new(0.88, 0, 0, 48)
+	resultNotice.BorderSizePixel = 0
+	resultNotice.Visible = false
+	roundCorners(resultNotice)
+	resultNotice.Parent = panel
+	local resultMessage = label(resultNotice, "Message", UDim2.fromScale(0.04, 0.06), UDim2.fromScale(0.92, 0.88), 18)
+	resultMessage.TextTruncate = Enum.TextTruncate.None
+	resultMessage.TextWrapped = true
 
 	local body = Instance.new("ScrollingFrame")
 	body.Name = "Details"
@@ -186,6 +203,7 @@ function ResultsController:Start()
 	end
 	local depot = button(panel, "ReturnToDepot", Strings.get("results.depot"), UDim2.new(0.06, 0, 1, -6), UDim2.new(0.43, 0, 0, 48))
 	depot.AnchorPoint = Vector2.new(0, 1)
+	depot.Modal = true
 	local repeatTrip = button(panel, "AnotherTrip", Strings.get("results.another_trip"), UDim2.new(0.51, 0, 1, -6), UDim2.new(0.43, 0, 0, 48))
 	repeatTrip.AnchorPoint = Vector2.new(0, 1)
 	depot.BackgroundColor3 = TILE
@@ -193,6 +211,7 @@ function ResultsController:Start()
 
 	local toastGui = screenGui(playerGui, "NotifyToast", 9)
 	local toast = Instance.new("Frame")
+	toast.Name = "BottomNotice"
 	toast.AnchorPoint = Vector2.new(0.5, 1)
 	toast.Position = UDim2.fromScale(0.5, 0.96)
 	toast.Size = UDim2.fromScale(0.88, 0.13)
@@ -216,25 +235,52 @@ function ResultsController:Start()
 		["notify.journal_discovered"] = "feedback.discovery",
 		["notify.stop_skipped"] = "feedback.skipped",
 	}
-	local pending: { { Text: string, Color: Color3 } } = {}
-	local playing = false
-	local function playFeedback(text: string, color: Color3)
-		if #pending >= 4 then table.remove(pending, 1) end
-		table.insert(pending, { Text = text, Color = color })
-		if playing then return end
-		playing = true
+	local pending: { Notice } = {}
+	local current: Notice? = nil
+	local function renderNotice()
+		local notice = current
+		local inResults = notice ~= nil and results.Enabled
+		resultNotice.Visible = inResults
+		toast.Visible = notice ~= nil and not inResults and notice.centerColor == nil
+		center.Visible = notice ~= nil and not inResults and notice.centerColor ~= nil
+		body.Position = UDim2.fromOffset(0, if inResults then 58 else 4)
+		body.Size = UDim2.new(1, 0, 1, if inResults then -118 else -64)
+		if not notice then return end
+		if inResults then
+			resultNotice.BackgroundColor3 = notice.color
+			resultMessage.Text = notice.text
+		elseif notice.centerColor then
+			center.Text, center.TextColor3 = notice.text, notice.centerColor
+		else
+			toast.BackgroundColor3 = notice.color
+			message.Text = notice.text
+		end
+	end
+	results:GetPropertyChangedSignal("Enabled"):Connect(renderNotice)
+
+	local function enqueueNotice(notice: Notice)
+		if #pending >= MAX_QUEUED_NOTICES then table.remove(pending, 1) end
+		table.insert(pending, notice)
+		if current then return end
+		current = table.remove(pending, 1)
 		task.spawn(function()
-			while #pending > 0 do
-				local entry = table.remove(pending, 1)
-				if not entry then break end
-				center.Text, center.TextColor3, center.Visible = entry.Text, entry.Color, true
+			while current do
+				renderNotice()
 				task.wait(TOAST_DURATION)
+				current = table.remove(pending, 1)
 			end
-			center.Visible, playing = false, false
+			renderNotice()
 		end)
 	end
 
-	local toastNumber = 0
+	local returningToDepot = false
+	local depotRequest = 0
+	local function setReturning(value: boolean)
+		returningToDepot = value
+		depotRequest += 1
+		depot.Text = Strings.get(if value then "lobby.departing" else "results.depot")
+		depot.Interactable, repeatTrip.Interactable = not value, not value
+	end
 	local roundState: string? = nil
 	local readyAfterResults = false
 	local localPlayer = Players.LocalPlayer
@@ -295,21 +341,16 @@ function ResultsController:Start()
 			end
 			return
 		end
-		local feedbackKey = centerKeys[key]
-		if feedbackKey then
-			playFeedback(Strings.get(feedbackKey, parameters), if key == "notify.stop_skipped" then ArtUI.Danger else ArtUI.Primary)
-			return
+		if key == "notify.teleport_failed" and returningToDepot then
+			setReturning(false)
 		end
-		toastNumber += 1
-		local currentNumber = toastNumber
-		toast.BackgroundColor3 = TOAST_COLORS[kind] or TOAST_COLORS.Info
-		message.Text = Strings.notify(key, parameters)
-		toast.Visible = true
-		task.delay(TOAST_DURATION, function()
-			if currentNumber == toastNumber then
-				toast.Visible = false
-			end
-		end)
+		local feedbackKey = centerKeys[key]
+		local highlight = if key == "notify.stop_skipped" then ArtUI.Danger else ArtUI.Primary
+		enqueueNotice({
+			text = if feedbackKey then Strings.get(feedbackKey, parameters) else Strings.notify(key, parameters),
+			color = TOAST_COLORS[kind] or TOAST_COLORS.Info,
+			centerColor = if feedbackKey then highlight else nil,
+		})
 	end
 
 	Remotes.Event("Notify").OnClientEvent:Connect(notify)
@@ -318,10 +359,14 @@ function ResultsController:Start()
 	end
 
 	local lobbyReady = Remotes.Event("LobbyReady")
-	local function applyRoundState(state: string)
-		if state == "Lobby" and readyAfterResults then
+	local depotAction = Remotes.Event("PartyAction")
+	local function applyRoundState(state: string, data: { Ready: { [string]: boolean }? }?)
+		if (state == "Lobby" or state == "Countdown") and readyAfterResults then
 			readyAfterResults = false
-			lobbyReady:FireServer(true)
+			local ready = if data then data.Ready else nil
+			if not ready or ready[tostring(localPlayer.UserId)] ~= true then
+				lobbyReady:FireServer(true)
+			end
 		elseif state == "Running" then
 			readyAfterResults = false
 		end
@@ -333,6 +378,7 @@ function ResultsController:Start()
 		end
 		if state ~= "Results" and state ~= roundState and not (state == "Lobby" and separateGame) then
 			results.Enabled = false
+			setReturning(false)
 			ratingVersion += 1
 			questRequest += 1
 		end
@@ -377,14 +423,20 @@ function ResultsController:Start()
 	end
 
 	depot.Activated:Connect(function()
+		if not results.Enabled or returningToDepot then return end
 		if separateGame then
-			-- The return teleport needs a server action. Keep the results available until it is wired.
-			notify("notify.depot_unavailable", "Warn", nil)
+			setReturning(true)
+			local request = depotRequest
+			depotAction:FireServer("ReturnToDepot")
+			task.delay(DEPOT_ACK_TIMEOUT, function()
+				if depotRequest == request then setReturning(false) end
+			end)
 		else
 			results.Enabled = false
 		end
 	end)
 	repeatTrip.Activated:Connect(function()
+		if not results.Enabled or returningToDepot then return end
 		results.Enabled = false
 		if not previewActions then
 			if roundState == "Results" then
