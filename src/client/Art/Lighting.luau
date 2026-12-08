@@ -13,7 +13,7 @@ function Lighting.applyBase(): BloomEffect
 	LightingService.FogColor = Color3.fromRGB(10, 12, 20)
 	LightingService.FogStart = 38
 	LightingService.FogEnd = 165
-	LightingService.ExposureCompensation = 0.8
+	LightingService.ExposureCompensation = 0.65
 
 	local atmosphere = LightingService:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere")
 	atmosphere.Color = Color3.fromRGB(38, 48, 70)
@@ -33,7 +33,7 @@ function Lighting.applyBase(): BloomEffect
 	local grade = if correction and correction:IsA("ColorCorrectionEffect") then correction else Instance.new("ColorCorrectionEffect")
 	grade.Name = "MarshrutkaNightGrade"
 	grade.Brightness = 0.025
-	grade.Contrast = 0.08
+	grade.Contrast = 0.055
 	grade.Saturation = -0.15
 	grade.TintColor = Color3.fromRGB(225, 238, 255)
 	grade.Parent = LightingService

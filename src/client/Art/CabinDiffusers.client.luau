@@ -12,7 +12,7 @@ local function connect(lens: Instance)
 	if not (light and light:IsA("PointLight") and CollectionService:HasTag(lens, TAG)) then return end
 	local function sync()
 		lens.Material = if light.Enabled then Enum.Material.Neon else Enum.Material.SmoothPlastic
-		lens.Color = if light.Enabled then Color3.fromRGB(224, 112, 34) else Color3.fromRGB(101, 71, 44)
+		lens.Color = if light.Enabled then Color3.fromRGB(183, 100, 44) else Color3.fromRGB(101, 71, 44)
 	end
 	connections[lens] = light:GetPropertyChangedSignal("Enabled"):Connect(sync)
 	sync()
