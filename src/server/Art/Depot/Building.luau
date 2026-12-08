@@ -152,7 +152,7 @@ local function yard(parent: Instance, frame: CFrame, halfZ: number)
 	fence(entry * CFrame.new(0, 0, -YARD_LENGTH + 2), boundary * 2)
 	local eastWest = YARD_LENGTH - 3
 	for _, side in { -1, 1 } do
-		fence(entry * CFrame.new(side * boundary, 0, -1 - eastWest / 2) * CFrame.Angles(0, math.pi / 2), eastWest)
+		fence(entry * CFrame.new(side * boundary, 0, -1 - eastWest / 2) * CFrame.Angles(0, math.pi / 2, 0), eastWest)
 		local shoulder = boundary - 11
 		fence(entry * CFrame.new(side * shoulder, 0, -1), (boundary - shoulder) * 2)
 		local apron = entry * CFrame.new(side * 13.25, .45, -5.5)
@@ -186,7 +186,7 @@ local function yard(parent: Instance, frame: CFrame, halfZ: number)
 		Building.part(parent, "YardLampPost", Vector3.new(.3, 10.3, .3), entry * CFrame.new(-8, 5.1, z), STEEL, Enum.Material.Metal)
 		lamp(parent, entry * CFrame.new(-7, 10.1, z), 2, 24, .9, Color3.fromRGB(156, 188, 228))
 	end
-	lamp(parent, entry * CFrame.new(0, 10.25, -2.8), 4.2, 24, .9, Color3.fromRGB(215, 177, 132))
+	lamp(parent, entry * CFrame.new(0, 10.5, -.30), 4.2, 24, .9, Color3.fromRGB(215, 177, 132))
 end
 
 function Building.make(parent: Instance, frame: CFrame, floorSize: Vector3)
