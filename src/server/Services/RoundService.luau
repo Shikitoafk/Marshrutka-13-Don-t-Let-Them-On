@@ -18,6 +18,32 @@ local CHECK_INTERVAL = 0.5
 local READY_COOLDOWN = 0.3 -- от спама «Готов» (каждое нажатие рассылается всем)
 local AISLE_STEP = 4 -- studs между игроками в проходе
 
+type Departure = { Night: number, Host: number, Members: { number } }
+
+local function readDeparture(player: Player): Departure?
+	local joinData = player:GetJoinData()
+	local data: any = joinData.TeleportData
+	if joinData.SourcePlaceId ~= Config.PLACE_IDS.Lobby or joinData.SourceGameId ~= game.GameId
+		or type(data) ~= "table" or type(data.Night) ~= "number" or data.Night ~= math.floor(data.Night)
+		or data.Night < 1 or data.Night > Config.NIGHTS_COUNT or type(data.Members) ~= "table"
+		or #data.Members < 1 or #data.Members > Config.MAX_PLAYERS_PER_BUS
+		or type(data.Host) ~= "number" or data.Host ~= data.Members[1] then
+		return nil
+	end
+	local members: { number } = {}
+	for index = 1, #data.Members do
+		local id = data.Members[index]
+		if type(id) ~= "number" or id % 1 ~= 0 or id < 1 or table.find(members, id) then
+			return nil
+		end
+		members[index] = id
+	end
+	if not table.find(members, player.UserId) then
+		return nil
+	end
+	return { Night = data.Night, Host = data.Host, Members = members }
+end
+
 local RoundService = {}
 
 local registry: { [string]: any } = {}
@@ -75,15 +101,22 @@ function RoundService:Start()
 	end
 
 	local roundState = Remotes.Event("RoundState")
+	local roleAssigned = Remotes.Event("RoleAssigned")
 	local notify = Remotes.Event("Notify")
 
 	local state = "Lobby"
-	local ready: { [string]: boolean } = {} -- [tostring(UserId)] = true
+	local ready: { [string]: boolean? } = {} -- [tostring(UserId)] = true
 	local readyOrder: { Player } = {} -- готовые по порядку нажатия; первый — лидер
 	local countdownEndsAt = 0
 	local boarded: { [Player]: boolean } = {}
 	local lastReadyAt: { [Player]: number } = {}
 	local runNumber = 0 -- M02.4: растёт с каждым рейсом сервера (повтор записи того же рейса DataService отбросит)
+	local departure: Departure? = nil
+	local partyStarted = false
+	local partyFailed = false
+	local partyPlayers: { [number]: Player } = {}
+	local clientReady: { [Player]: boolean } = {}
+	local leaving: { [Player]: true } = {}
 
 	-- Высота пола — от сиденья водителя: так работает и с настоящим автобусом, не только с greybox.
 	local floorY = root.CFrame:PointToObjectSpace(driverSeat.Position).Y - driverSeat.Size.Y / 2
@@ -96,17 +129,27 @@ function RoundService:Start()
 			return {}
 		end
 		local nights, leader = registry.NightService, readyOrder[1]
+		local pending = if not partyStarted then departure else nil
 		return {
 			Ready = ready,
 			CountdownEndsAt = if state == "Countdown" then countdownEndsAt else nil,
-			Night = if nights then nights:GetNight() else 1, -- V2: выбранная ночь
+			Night = if pending then pending.Night elseif nights then nights:GetNight() else 1,
 			Leader = if leader then leader.UserId else nil, -- V2: кто выбирает ночь
 		}
 	end
 
 	local function broadcast()
 		log(`состояние {state}`)
-		roundState:FireAllClients(state, snapshot())
+		if departure then
+			local data = snapshot()
+			for _, player in partyPlayers do
+				if clientReady[player] and not leaving[player] then
+					roundState:FireClient(player, state, data)
+				end
+			end
+		else
+			roundState:FireAllClients(state, snapshot())
+		end
 	end
 	broadcastNow = broadcast
 	leaderNow = function(): Player?
@@ -237,12 +280,15 @@ function RoundService:Start()
 	end
 	endRunNow = endRun
 
-	local function startRun()
+	local function startRun(runPlayers: { Player })
+		if state ~= "Lobby" and state ~= "Countdown" then
+			return
+		end
 		table.clear(riders)
 		table.clear(boarded)
 		table.clear(ready)
 		table.clear(readyOrder)
-		for _, player in Players:GetPlayers() do
+		for _, player in runPlayers do
 			if #riders < Config.MAX_PLAYERS_PER_BUS then
 				table.insert(riders, player)
 			end
@@ -253,8 +299,8 @@ function RoundService:Start()
 			return
 		end
 		runNumber += 1
-		roles:AssignRoles(riders) -- сначала каждому RoleAssigned,
 		state = "Running"
+		roles:AssignRoles(riders) -- сначала каждому RoleAssigned,
 		broadcast() -- потом RoundState("Running"),
 		local nights, ghosts = registry.NightService, registry.GhostService
 		if nights then
@@ -273,7 +319,16 @@ function RoundService:Start()
 		local deadline = countdownEndsAt
 		task.delay(Config.LOBBY_COUNTDOWN, function()
 			if state == "Countdown" and countdownEndsAt == deadline then
-				startRun()
+				local runPlayers = Players:GetPlayers()
+				if departure then
+					runPlayers = {}
+					for _, player in partyPlayers do
+						if clientReady[player] and not leaving[player] then
+							table.insert(runPlayers, player)
+						end
+					end
+				end
+				startRun(runPlayers)
 			end
 		end)
 	end
@@ -303,11 +358,19 @@ function RoundService:Start()
 	else
 		print(`[RoundService] Режим двух мест: PlaceId={game.PlaceId}, Lobby={places.Lobby}, PrivateServer={game.PrivateServerId ~= ""}`)
 	end
-	local arrived = false
-	local leaving: { [Player]: true } = {}
-	Players.PlayerRemoving:Connect(function(player)
-		leaving[player] = nil
-	end)
+	local reservedGame = twoPlaces and game.PrivateServerId ~= "" and game.PrivateServerOwnerId == 0
+	local rejected: { [Player]: boolean } = {}
+
+	local function depotFailed(player: Player)
+		if player.Parent ~= Players then
+			return
+		end
+		if rejected[player] then
+			player:Kick("Couldn't start the night. Rejoin from the depot.")
+		else
+			notify:FireClient(player, "notify.teleport_failed", "Bad")
+		end
+	end
 
 	-- L01b: в депо — профиль сохраняем и отпускаем до TeleportAsync (иначе в депо он ещё занят этим сервером);
 	-- не вышло — игрок остаётся здесь со своим профилем.
@@ -335,66 +398,54 @@ function RoundService:Start()
 				data:ResumeAfterTeleportFailure(player)
 			end
 			leaving[player] = nil
-			if player.Parent then
-				notify:FireClient(player, "notify.teleport_failed", "Bad")
-			end
+			depotFailed(player)
 		end
 	end
 
-	local function arrive(player: Player)
-		if not twoPlaces then
-			return
-		end
-		local joinData = player:GetJoinData()
-		if game.PrivateServerId == "" then
-			print(`[RoundService] {player.Name} на публичном сервере игры (PlaceId={game.PlaceId}, SourcePlaceId={tostring(joinData.SourcePlaceId)}) — отправляем в лобби ({places.Lobby})`)
-			task.spawn(sendToDepot, player) -- публичный сервер игры: в депо
-			return
-		end
-		local data: any = joinData.TeleportData -- приходит от клиента-телепорта: каждое поле проверяем ниже
-		if arrived or type(data) ~= "table" or type(data.Night) ~= "number" or type(data.Host) ~= "number" or type(data.Members) ~= "table" then
-			return
-		end
-		arrived = true
-		local members: { number } = {}
-		for _, id in data.Members do
-			if type(id) == "number" and #members < Config.MAX_PLAYERS_PER_BUS then
-				table.insert(members, id)
-			end
-		end
-		local night, hostId = data.Night, data.Host
-		task.spawn(function()
-			local deadline = time() + Config.PARTY_ARRIVAL_TIMEOUT
-			local function allHere(): boolean
-				for _, id in members do
-					if not Players:GetPlayerByUserId(id) then
-						return false
-					end
-				end
-				return true
-			end
-			while time() < deadline and not allHere() do
-				task.wait(0.5)
-			end
-			local host = Players:GetPlayerByUserId(hostId) or Players:GetPlayers()[1]
-			local profiles, nights = registry.DataService, registry.NightService
-			-- ночь проверяем по профилю хозяина — ждём его загрузки (не дольше 10 с)
-			local profileDeadline = time() + 10
-			while host and host.Parent and profiles and profiles.GetProfile and not profiles:GetProfile(host) and time() < profileDeadline do
-				task.wait(0.5)
-			end
-			if host and nights and nights.SetNight then
-				nights:SetNight(night, host)
-			end
-			log(`компания прибыла: {#Players:GetPlayers()} из {#members}, ночь {if nights then nights:GetNight() else "?"}`)
-			if state == "Lobby" and #Players:GetPlayers() > 0 then
-				startRun()
-			end
-		end)
+	local function rejectArrival(player: Player)
+		rejected[player] = true
+		task.spawn(sendToDepot, player)
 	end
-	Players.PlayerAdded:Connect(arrive)
-	for _, player in Players:GetPlayers() do
-		arrive(player)
+
+	local function startParty(party: Departure)
+		local nights = registry.NightService
+		local deadline = time() + Config.PARTY_ARRIVAL_TIMEOUT
+		-- Если хозяин прибыл, даём ещё одно окно для восстановления профиля после сбоя DataStore.
+		local profileDeadline = deadline + Config.PARTY_ARRIVAL_TIMEOUT
+		local reason = "профиль хозяина недоступен"
+		repeat
+			local runPlayers: { Player } = {}
+			for _, id in party.Members do
+				local player = partyPlayers[id]
+				if player and clientReady[player] and not leaving[player] then
+					table.insert(runPlayers, player)
+				end
+			end
+			local host = partyPlayers[party.Host]
+			local hostReady = host and clientReady[host] and not leaving[host]
+			if time() >= deadline and not hostReady then
+				reason = "хозяин не прибыл или интерфейс не готов"
+				break
+			end
+			if host and hostReady and (#runPlayers == #party.Members or time() >= deadline) then
+				local confirmed = if nights then nights:SetNight(party.Night, host) else false
+				if confirmed == true and #runPlayers >= Config.MIN_PLAYERS_TO_START then
+					partyStarted = true
+					print(`[RoundService] Старт компании: ночь {party.Night}, игроков {#runPlayers} из {#party.Members}`)
+					startRun(runPlayers)
+					return
+				elseif confirmed == false then
+					reason = "не удалось подтвердить выбранную ночь"
+					break
+				end
+			end
+			task.wait(CHECK_INTERVAL)
+		until time() >= profileDeadline
+		partyFailed = true
+		warn(`[RoundService] Старт ночи {party.Night} отменён: {reason}`)
+		for _, player in partyPlayers do
+			rejectArrival(player)
+		end
 	end
 
 	-- «В депо» на итогах (CX): PartyAction("ReturnToDepot"). Не посреди своего рейса — там награды ещё пишутся в профиль.
@@ -408,22 +459,99 @@ function RoundService:Start()
 		end
 		sendToDepot(player)
 	end)
-	TeleportService.TeleportInitFailed:Connect(function(player: Player, _result, message: string)
-		if leaving[player] then
+	TeleportService.TeleportInitFailed:Connect(function(player: Player, _result, message: string, placeId: number)
+		if placeId == places.Lobby and leaving[player] then
 			warn(`[RoundService] {player.Name} не улетел в депо: {message}`)
 			leaving[player] = nil
 			local data = registry.DataService
 			if data and data.ResumeAfterTeleportFailure then
 				data:ResumeAfterTeleportFailure(player)
 			end
-			notify:FireClient(player, "notify.teleport_failed", "Bad")
+			depotFailed(player)
 		end
 	end)
 
+	-- Снимок можно повторить, когда клиент уже слушает ремоуты. Позднего участника добавляем один раз.
+	local function welcome(player: Player)
+		if state == "Running" then
+			if table.find(riders, player) then
+				roleAssigned:FireClient(player, if roles:GetDriver() == player then "Driver" else "Conductor")
+			elseif #riders < Config.MAX_PLAYERS_PER_BUS then
+				table.insert(riders, player)
+				roles:AddConductor(player)
+			end
+		end
+		roundState:FireClient(player, state, snapshot())
+		local nights = registry.NightService
+		if state == "Running" and nights and table.find(riders, player) then
+			nights:SendInfo(player)
+		end
+	end
+
+	local function arrive(player: Player)
+		if not twoPlaces then
+			welcome(player)
+			local analytics = registry.AnalyticsService
+			if analytics and not table.find(riders, player) then
+				analytics:EnterDepot(player) -- M01: зашёл в депо (не сразу в идущий рейс)
+			end
+			return
+		end
+		if not reservedGame then
+			task.spawn(sendToDepot, player)
+			return
+		end
+		local incoming = if not partyFailed then readDeparture(player) else nil
+		if not incoming then
+			rejectArrival(player)
+			return
+		end
+		if partyPlayers[player.UserId] == player then
+			return
+		end
+		local current = departure
+		if current then
+			if incoming.Host ~= current.Host or incoming.Night ~= current.Night or #incoming.Members ~= #current.Members then
+				rejectArrival(player)
+				return
+			end
+			for index, id in current.Members do
+				if incoming.Members[index] ~= id then
+					rejectArrival(player)
+					return
+				end
+			end
+		end
+		partyPlayers[player.UserId] = player
+		if not current then
+			departure = incoming
+			task.spawn(startParty, incoming)
+		end
+	end
+
 	local allowReady = RateLimit.new(READY_RATE)
 	Remotes.Event("LobbyReady").OnServerEvent:Connect(function(player: Player, isReady: unknown)
-		if not allowReady(player) or type(isReady) ~= "boolean" or time() - (lastReadyAt[player] or 0) < READY_COOLDOWN then
+		if not allowReady(player) or type(isReady) ~= "boolean" or time() - (lastReadyAt[player] or -math.huge) < READY_COOLDOWN then
 			return
+		end
+		if twoPlaces then
+			if rejected[player] or leaving[player] or partyPlayers[player.UserId] ~= player then
+				return
+			end
+			if not partyStarted then
+				lastReadyAt[player] = time()
+				clientReady[player] = isReady
+				ready[tostring(player.UserId)] = if isReady then true else nil
+				broadcast()
+				return
+			end
+			local wasReady = clientReady[player]
+			clientReady[player] = true
+			if not wasReady or state == "Running" then
+				lastReadyAt[player] = time()
+				welcome(player)
+				return
+			end
 		end
 		if state ~= "Lobby" and state ~= "Countdown" then
 			log(`«Готов» от {player.Name} не принят: сейчас {state}`) -- B12: если залипнет, тут видно, в каком состоянии
@@ -443,28 +571,13 @@ function RoundService:Start()
 		broadcast()
 	end)
 
-	-- Новому игроку — снимок состояния; если рейс идёт и есть место — он кондуктор (роль раньше снимка, ночь после).
-	local function welcome(player: Player)
-		if state == "Running" and #riders < Config.MAX_PLAYERS_PER_BUS and not table.find(riders, player) then
-			table.insert(riders, player)
-			roles:AddConductor(player)
-		end
-		roundState:FireClient(player, state, snapshot())
-		local analytics = registry.AnalyticsService
-		if analytics and not table.find(riders, player) then
-			analytics:EnterDepot(player) -- M01: зашёл в депо (не сразу в идущий рейс)
-		end
-		local nights = registry.NightService
-		if state == "Running" and nights and table.find(riders, player) then
-			nights:SendInfo(player)
-		end
-	end
-	Players.PlayerAdded:Connect(welcome)
-	for _, player in Players:GetPlayers() do
-		welcome(player)
-	end
-
 	Players.PlayerRemoving:Connect(function(player)
+		leaving[player] = nil
+		rejected[player] = nil
+		clientReady[player] = nil
+		if partyPlayers[player.UserId] == player then
+			partyPlayers[player.UserId] = nil
+		end
 		lastReadyAt[player] = nil
 		boarded[player] = nil
 		local index = table.find(riders, player)
@@ -483,6 +596,10 @@ function RoundService:Start()
 			endRun(false)
 		end
 	end)
+	Players.PlayerAdded:Connect(arrive)
+	for _, player in Players:GetPlayers() do
+		arrive(player)
+	end
 
 	while true do
 		task.wait(CHECK_INTERVAL)

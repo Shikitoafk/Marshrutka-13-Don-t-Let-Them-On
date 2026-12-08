@@ -16,13 +16,17 @@ local RateLimit = require(script.Parent.Parent:WaitForChild("RateLimit"))
 
 local ACTION_RATE = 4 -- PartyAction/NightSelect в секунду на игрока
 
-type Party = { bus: number, members: { Player }, open: boolean, night: number, startsAt: number?, token: number }
+type Party = {
+	bus: number, members: { Player }, open: boolean, night: number,
+	startsAt: number?, token: number, departing: boolean, departureCode: string?,
+}
 
 local PartyService = {}
 
 local registry: { [string]: any } = {}
 local parties: { [number]: Party } = {} -- [номер маршрутки] = компания
 local partyOf: { [Player]: Party } = {}
+local teleportCodes: { [Player]: string } = {}
 
 local function log(text: string)
 	if RunService:IsStudio() then
@@ -35,16 +39,13 @@ local function notify(player: Player, key: string, kind: string)
 end
 
 -- Сколько ночей открыто у игрока (как NightService: в Studio StudioAllNights открывает все).
-local function unlockedNight(player: Player): number
+local function unlockedNight(player: Player): number?
 	if RunService:IsStudio() and Workspace:GetAttribute("StudioAllNights") == true then
 		return #Nights
 	end
 	local data = registry.DataService
-	if data and data.GetUnlockedNight then
-		local ok, night = pcall(data.GetUnlockedNight, data, player)
-		return if ok and type(night) == "number" then math.clamp(math.floor(night), 1, #Nights) else 1
-	end
-	return 1
+	local profile = data and data:GetProfile(player)
+	return if profile then profile.UnlockedNight else nil
 end
 
 local function busModel(index: number): Model?
@@ -77,6 +78,17 @@ local function broadcast(index: number)
 	end
 end
 
+local function finishDeparture(party: Party)
+	for _, member in party.members do
+		if teleportCodes[member] then
+			return
+		end
+	end
+	party.departing = false
+	party.departureCode = nil
+	party.startsAt = nil
+end
+
 local function leave(player: Player)
 	local party = partyOf[player]
 	if not party then
@@ -93,8 +105,17 @@ local function leave(player: Player)
 	if #party.members == 0 then
 		party.token += 1 -- отсчёт пустой компании не сработает
 		parties[party.bus] = nil
-	elseif i == 1 then
-		party.night = math.min(party.night, unlockedNight(party.members[1]))
+	elseif not party.departing and i == 1 then
+		party.token += 1 -- другой хозяин заново подтверждает отправление
+		party.startsAt = nil
+		local unlocked = unlockedNight(party.members[1])
+		if unlocked then
+			party.night = math.min(party.night, unlocked)
+		end
+	end
+	if teleportCodes[player] then
+		teleportCodes[player] = nil
+		finishDeparture(party)
 	end
 	broadcast(party.bus)
 end
@@ -109,7 +130,7 @@ local function resume(players: { Player })
 	end
 end
 
-local function teleport(party: Party, token: number)
+local function teleport(party: Party)
 	local placeId = Config.PLACE_IDS.Game
 	if placeId <= 0 or placeId == game.PlaceId or RunService:IsStudio() then
 		local reason = if RunService:IsStudio()
@@ -125,16 +146,30 @@ local function teleport(party: Party, token: number)
 		broadcast(party.bus)
 		return
 	end
+	-- Снимок до первого сетевого вызова: хост, ночь и состав одной отправки.
+	local members = table.clone(party.members)
+	local host, night = members[1], party.night
+	local unlocked = unlockedNight(host)
+	if not unlocked or night > unlocked then
+		party.startsAt = nil
+		notify(host, if unlocked then "notify.teleport_failed" else "cosmetics.profile_unavailable", "Warn")
+		broadcast(party.bus)
+		return
+	end
+	party.departing = true
 	local function fail(released: { Player }, why: string)
 		warn(`[PartyService] Телепорт маршрутки {party.bus} не удался: {why}`)
 		resume(released)
-		if party.token == token then
-			party.startsAt = nil
-		end
+		finishDeparture(party)
 		for _, member in party.members do
 			notify(member, "notify.teleport_failed", "Bad")
 		end
 		broadcast(party.bus)
+	end
+	local data = registry.DataService
+	if not data then
+		fail({}, "нет DataService")
+		return
 	end
 	local reserved, code = pcall(TeleportService.ReserveServer, TeleportService, placeId)
 	if not reserved then
@@ -143,41 +178,40 @@ local function teleport(party: Party, token: number)
 	end
 	-- Профиль каждого сохраняем и отпускаем до TeleportAsync, иначе в игре он ещё занят этим сервером.
 	-- Не вышло хоть у одного — едут все или никто: остальным профили возвращаем.
-	local data = registry.DataService
 	local released: { Player } = {}
-	for _, member in table.clone(party.members) do
+	for _, member in members do
+		if partyOf[member] ~= party or member.Parent ~= Players then
+			fail(released, `{member.Name} вышел перед отправлением`)
+			return
+		end
+		local ok, saved = pcall(data.SaveAndReleaseForTeleport, data, member)
+		if not (ok and saved) then
+			fail(released, `профиль {member.Name} не сохранился ({if ok then "false" else saved})`)
+			return
+		end
 		table.insert(released, member)
-		if data and data.SaveAndReleaseForTeleport then
-			local ok, saved = pcall(data.SaveAndReleaseForTeleport, data, member)
-			if not (ok and saved) then
-				fail(released, `профиль {member.Name} не сохранился ({if ok then "false" else saved})`)
-				return
-			end
-		end
 	end
-	if party.token ~= token then
-		resume(released) -- пока сохраняли, хозяин отменил или все вышли
-		return
-	end
-	local members: { Player } = {}
 	local ids: { number } = {}
-	for _, member in released do
-		if partyOf[member] == party and member.Parent then
-			table.insert(members, member)
-			table.insert(ids, member.UserId)
-		else
-			resume({ member }) -- вышел из компании, пока сохраняли
+	for _, member in members do
+		if partyOf[member] ~= party or member.Parent ~= Players then
+			fail(released, `{member.Name} вышел перед отправлением`)
+			return
 		end
-	end
-	if #members == 0 then
-		return
+		table.insert(ids, member.UserId)
 	end
 	local options = Instance.new("TeleportOptions")
 	options.ReservedServerAccessCode = code
 	-- Игра этим данным не верит: ночь перепроверит по профилю хозяина, Members — только чтобы подождать всех
-	options:SetTeleportData({ Night = party.night, Host = members[1].UserId, Members = ids })
+	options:SetTeleportData({ Night = night, Host = host.UserId, Members = ids })
+	party.departureCode = code
+	for _, member in members do
+		teleportCodes[member] = code
+	end
 	local ok, err = pcall(TeleportService.TeleportAsync, TeleportService, placeId, members, options)
-	if not ok then
+	if not ok and party.departureCode == code then
+		for _, member in members do
+			teleportCodes[member] = nil
+		end
 		fail(members, tostring(err))
 	end
 end
@@ -203,12 +237,19 @@ local function board(player: Player, index: number)
 				return
 			end
 		end
-		if partyOf[player] or parties[index] ~= party or #party.members >= Config.MAX_PLAYERS_PER_BUS then
+		if player.Parent ~= Players or partyOf[player] or parties[index] ~= party or party.members[1] ~= host
+			or party.departing or (party.startsAt and Workspace:GetServerTimeNow() >= party.startsAt)
+			or #party.members >= Config.MAX_PLAYERS_PER_BUS then
 			return -- пока ждали IsFriendsWith, всё могло поменяться
 		end
 		table.insert(party.members, player)
 	else
-		party = { bus = index, members = { player }, open = true, night = unlockedNight(player), startsAt = nil, token = 0 }
+		local unlocked = unlockedNight(player)
+		if not unlocked then
+			notify(player, "cosmetics.profile_unavailable", "Warn")
+			return
+		end
+		party = { bus = index, members = { player }, open = true, night = unlocked, startsAt = nil, token = 0, departing = false }
 		parties[index] = party
 	end
 	partyOf[player] = party
@@ -246,7 +287,7 @@ function PartyService:Start()
 			return
 		end
 		local party = partyOf[player]
-		if not party then
+		if not party or party.departing then
 			return
 		end
 		if action == "Leave" then
@@ -259,6 +300,11 @@ function PartyService:Start()
 		if action == "Open" or action == "Close" then
 			party.open = action == "Open"
 		elseif action == "Start" and not party.startsAt then
+			local unlocked = unlockedNight(player)
+			if not unlocked or party.night > unlocked then
+				notify(player, if unlocked then "notify.teleport_failed" else "cosmetics.profile_unavailable", "Warn")
+				return
+			end
 			party.token += 1
 			local token = party.token
 			party.startsAt = Workspace:GetServerTimeNow() + Config.PARTY_COUNTDOWN
@@ -270,7 +316,7 @@ function PartyService:Start()
 			end
 			task.delay(Config.PARTY_COUNTDOWN, function()
 				if party.token == token and party.startsAt and #party.members > 0 then
-					teleport(party, token)
+					teleport(party)
 				end
 			end)
 		elseif action == "Cancel" and party.startsAt then
@@ -283,23 +329,33 @@ function PartyService:Start()
 	end)
 
 	-- Ночь выбирает хозяин компании, не выше открытой у него (V2: тот же ремоут, что у лидера в игре).
+	local allowSelect = RateLimit.new(ACTION_RATE)
 	Remotes.Event("NightSelect").OnServerEvent:Connect(function(player: Player, night: unknown)
-		if not allow(player) or type(night) ~= "number" or night ~= math.floor(night) or night < 1 or night > #Nights then
+		if not allowSelect(player) or type(night) ~= "number" or night ~= math.floor(night) or night < 1 or night > #Nights then
 			return
 		end
 		local party = partyOf[player]
-		if party and party.members[1] == player and night <= unlockedNight(player) then
+		if not party or party.departing or party.members[1] ~= player then
+			return
+		end
+		local unlocked = unlockedNight(player)
+		if unlocked and night <= unlocked then
 			party.night = night
 			broadcast(party.bus)
 		end
 	end)
 
-	TeleportService.TeleportInitFailed:Connect(function(player: Player, _result, message: string)
+	TeleportService.TeleportInitFailed:Connect(function(player: Player, _result, message: string, placeId: number, options: TeleportOptions)
+		local code = teleportCodes[player]
+		if not code or placeId ~= Config.PLACE_IDS.Game or code ~= options.ReservedServerAccessCode then
+			return
+		end
+		teleportCodes[player] = nil
 		warn(`[PartyService] {player.Name} не улетел: {message}`)
 		resume({ player })
 		local party = partyOf[player]
 		if party then
-			party.startsAt = nil
+			finishDeparture(party)
 			broadcast(party.bus)
 		end
 		notify(player, "notify.teleport_failed", "Bad")
