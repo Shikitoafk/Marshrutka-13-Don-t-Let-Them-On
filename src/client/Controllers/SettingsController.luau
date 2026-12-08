@@ -8,6 +8,7 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 local Strings = require(Shared:WaitForChild("Strings"))
 local PlayerSettings = require(Shared:WaitForChild("PlayerSettings"))
 local ClientSettings = require(script.Parent.Parent.ClientSettings)
+local ModalInput = require(script.Parent.Parent.ModalInput)
 
 local SettingsController = {}
 local PANEL = Color3.fromRGB(21, 28, 39)
@@ -65,6 +66,7 @@ function SettingsController:Start()
 	openSize.Parent = open
 
 	local shade = Instance.new("Frame")
+	shade.Name = "SettingsOverlay"
 	shade.BackgroundColor3 = Color3.new()
 	shade.BackgroundTransparency = 0.35
 	shade.Size = UDim2.fromScale(1, 1)
@@ -215,7 +217,7 @@ function SettingsController:Start()
 		shade.Visible, open.Visible = true, false
 		task.spawn(load)
 	end)
-	close.Activated:Connect(function()
+	ModalInput.bind(shade, close, gui.DisplayOrder, function()
 		shade.Visible, open.Visible = false, true
 	end)
 	player:GetAttributeChangedSignal("UnlockedNight"):Connect(load)
