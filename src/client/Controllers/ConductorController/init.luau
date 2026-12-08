@@ -1,8 +1,10 @@
 --!strict
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -91,6 +93,19 @@ local function toolIcon(parent: TextButton, color: Color3, x: number, y: number,
 	frame.BorderSizePixel = 0
 	frame.Parent = parent
 	return frame
+end
+
+local function shortcut(parent: GuiObject, name: string, key: string, position: UDim2, width: number): TextLabel
+	local hint = label(parent, key, position, UDim2.fromOffset(width, 19))
+	hint.Name = name
+	hint.AnchorPoint = Vector2.new(0.5, 0)
+	hint.BackgroundColor3 = PANEL
+	hint.BackgroundTransparency = 0
+	hint.BorderSizePixel = 0
+	hint.TextScaled = false
+	hint.TextSize = 13
+	corners(hint)
+	return hint
 end
 
 local function overlay(screen: ScreenGui, name: string, depth: number, ratio: number, maxSize: Vector2): (Frame, Frame)
@@ -209,6 +224,29 @@ function ConductorController:Start()
 	local lightLens = toolIcon(lightButton, TEXT, 0.32, 0.21, 0.36, 0.13)
 	local lightGrip = toolIcon(lightButton, TEXT, 0.42, 0.34, 0.16, 0.24)
 	local batteryLabel = label(lightButton, "", UDim2.fromScale(0.11, 0.61), UDim2.fromScale(0.78, 0.29))
+
+	local mirrorHint = shortcut(mirrorButton, "MirrorShortcut", "M", UDim2.fromScale(0.5, 1), 24)
+	local lightHint = shortcut(lightButton, "FlashlightShortcut", "F", UDim2.fromScale(0.5, 1), 24)
+	local cursorHint = shortcut(toolbar, "CursorShortcut", "Alt  ↖", UDim2.new(0, -29, 0.35, 0), 48)
+	local releaseToolbarCursor: (() -> ())? = nil
+	local function updateShortcutHints()
+		local desktop = UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
+		mirrorHint.Visible, lightHint.Visible = desktop, desktop
+		cursorHint.Visible = desktop and (releaseToolbarCursor ~= nil or UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default)
+	end
+	local function releaseCursor()
+		local release = releaseToolbarCursor
+		releaseToolbarCursor = nil
+		if release then release() end
+		updateShortcutHints()
+	end
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		if UserInputService.PreferredInput ~= Enum.PreferredInput.KeyboardAndMouse then releaseCursor() end
+		updateShortcutHints()
+	end)
+	UserInputService:GetPropertyChangedSignal("MouseBehavior"):Connect(updateShortcutHints)
+	UserInputService.WindowFocusReleased:Connect(releaseCursor)
+	updateShortcutHints()
 
 	local mirrorShade, mirrorPanel = overlay(screen, "CabinMirror", 2, 1.65, Vector2.new(610, 370))
 	label(mirrorPanel, Strings.get("conductor.rearview"), UDim2.fromScale(0.05, 0.03), UDim2.fromScale(0.9, 0.13))
@@ -590,6 +628,7 @@ function ConductorController:Start()
 			end
 			queuedTicket = nil
 			pendingTicket = nil
+			releaseCursor()
 			closeDialog()
 			setMirror(false)
 			setLight(false)
@@ -619,13 +658,13 @@ function ConductorController:Start()
 		updateTools()
 	end
 
-	mirrorButton.Activated:Connect(function()
-		if screen.Enabled and not dialog.Visible then
-			queuedTicket = nil
-			pendingTicket = nil
-			setMirror(true)
-		end
-	end)
+	local function toggleMirror()
+		if not screen.Enabled or dialog.Visible or ModalInput.isOpen(mirrorShade) then return end
+		queuedTicket = nil
+		pendingTicket = nil
+		setMirror(not mirrorShade.Visible)
+	end
+	mirrorButton.Activated:Connect(toggleMirror)
 	ModalInput.bind(mirrorShade, mirrorClose, screen.DisplayOrder, function()
 		setMirror(false)
 	end)
@@ -634,8 +673,8 @@ function ConductorController:Start()
 		local request = requestDoors
 		if doorButton.Visible and request then request(not doorsOpen) end
 	end)
-	lightButton.Activated:Connect(function()
-		if screen.Enabled and not dialog.Visible and not mirrorShade.Visible then
+	local function toggleLight()
+		if screen.Enabled and not dialog.Visible and not mirrorShade.Visible and not ModalInput.isOpen() then
 			if previewMode then
 				setLight(not lightOn)
 				return
@@ -651,6 +690,23 @@ function ConductorController:Start()
 			end
 			if equipped then setLight(flashlight.toggle(equipped)) end
 		end
+	end
+	lightButton.Activated:Connect(toggleLight)
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if processed or input.UserInputType ~= Enum.UserInputType.Keyboard or not screen.Enabled
+			or GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then return end
+		if input.KeyCode == Enum.KeyCode.M then
+			toggleMirror()
+		elseif input.KeyCode == Enum.KeyCode.F then
+			toggleLight()
+		elseif input.KeyCode == Enum.KeyCode.LeftAlt and not releaseToolbarCursor and not ModalInput.isOpen()
+			and UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
+			releaseToolbarCursor = ModalInput.acquireCursor()
+			updateShortcutHints()
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.LeftAlt then releaseCursor() end
 	end)
 	ModalInput.bind(dialog, dialogClose, screen.DisplayOrder, closeDialog)
 	confirm.Activated:Connect(function()
@@ -662,6 +718,7 @@ function ConductorController:Start()
 		end
 	end)
 	player.CharacterRemoving:Connect(function()
+		releaseCursor()
 		queuedTicket = nil
 		pendingTicket = nil
 		closeDialog()

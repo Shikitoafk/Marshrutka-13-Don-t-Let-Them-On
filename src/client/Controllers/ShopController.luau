@@ -12,6 +12,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local Cosmetics = require(Shared:WaitForChild("Cosmetics"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Strings = require(Shared:WaitForChild("Strings"))
+local ModalInput = require(script.Parent.Parent.ModalInput)
 
 local ShopController = {}
 
@@ -436,7 +437,7 @@ function ShopController:Start()
 		refreshOffers()
 		if cosmeticsPage.Visible then refreshProfile() end
 	end)
-	close.Activated:Connect(function()
+	ModalInput.bind(shade, close, screen.DisplayOrder, function()
 		shade.Visible = false
 		open.Visible = true
 	end)

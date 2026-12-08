@@ -6,9 +6,10 @@ local UserInputService = game:GetService("UserInputService")
 
 local ModalInput = {}
 local CURSOR_STEP = "MarshrutkaModalCursor"
-local openCount = 0
+local cursorUsers = 0
 local previousBehavior = Enum.MouseBehavior.Default
 local previousIconEnabled = true
+local openShades: { [GuiObject]: boolean } = {}
 
 local function freeCursor()
 	if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
@@ -19,36 +20,63 @@ local function freeCursor()
 	end
 end
 
-local function setCursorOpen(open: boolean)
-	openCount += if open then 1 else -1
-	if open and openCount == 1 then
+function ModalInput.acquireCursor(): () -> ()
+	cursorUsers += 1
+	if cursorUsers == 1 then
 		previousBehavior = UserInputService.MouseBehavior
 		previousIconEnabled = UserInputService.MouseIconEnabled
 		freeCursor()
 		-- First-person camera code can request LockCenter again on the next frame.
 		RunService:BindToRenderStep(CURSOR_STEP, Enum.RenderPriority.Camera.Value + 1, freeCursor)
-	elseif openCount == 0 then
-		RunService:UnbindFromRenderStep(CURSOR_STEP)
-		UserInputService.MouseBehavior = previousBehavior
-		UserInputService.MouseIconEnabled = previousIconEnabled
+	end
+	local held = true
+	return function()
+		if not held then return end
+		held = false
+		cursorUsers -= 1
+		if cursorUsers == 0 then
+			RunService:UnbindFromRenderStep(CURSOR_STEP)
+			UserInputService.MouseBehavior = previousBehavior
+			UserInputService.MouseIconEnabled = previousIconEnabled
+		end
 	end
 end
 
+function ModalInput.isOpen(except: GuiObject?): boolean
+	for shade in openShades do
+		if shade ~= except then return true end
+	end
+	return false
+end
+
 function ModalInput.bind(shade: GuiObject, closeButton: GuiButton, priorityOffset: number, close: () -> ())
+	local screen = shade:FindFirstAncestorWhichIsA("ScreenGui")
 	local action = "MarshrutkaClose" .. shade.Name
 	local pressed: Enum.KeyCode? = nil
-	local open = false
+	local releaseCursor: (() -> ())? = nil
 
-	shade:GetPropertyChangedSignal("Visible"):Connect(function()
-		if open == shade.Visible then return end
-		open = shade.Visible
-		closeButton.Modal = open
-		setCursorOpen(open)
+	local function deactivate()
+		local release = releaseCursor
+		if not release then return end
+		releaseCursor = nil
+		openShades[shade] = nil
+		closeButton.Modal = false
 		pressed = nil
-		if not open then
-			ContextActionService:UnbindAction(action)
+		ContextActionService:UnbindAction(action)
+		release()
+	end
+
+	local function sync()
+		local visible = shade.Visible and screen ~= nil and screen.Enabled and screen.Parent ~= nil
+			and shade:IsDescendantOf(screen)
+		if not visible then
+			deactivate()
 			return
 		end
+		if releaseCursor then return end
+		releaseCursor = ModalInput.acquireCursor()
+		openShades[shade] = true
+		closeButton.Modal = true
 		ContextActionService:BindActionAtPriority(action, function(_, state, input)
 			if UserInputService:GetFocusedTextBox() then
 				pressed = nil
@@ -58,6 +86,7 @@ function ModalInput.bind(shade: GuiObject, closeButton: GuiButton, priorityOffse
 				pressed = input.KeyCode
 			elseif state == Enum.UserInputState.End and pressed == input.KeyCode then
 				-- Ignore release of the E press that opened the prompt.
+				pressed = nil
 				close()
 			elseif state == Enum.UserInputState.Cancel then
 				pressed = nil
@@ -65,8 +94,20 @@ function ModalInput.bind(shade: GuiObject, closeButton: GuiButton, priorityOffse
 			return Enum.ContextActionResult.Sink
 		end, false, Enum.ContextActionPriority.High.Value + priorityOffset,
 			Enum.KeyCode.E, Enum.KeyCode.Q, Enum.KeyCode.Backspace, Enum.KeyCode.ButtonB)
-	end)
+	end
+
+	shade:GetPropertyChangedSignal("Visible"):Connect(sync)
+	if screen then
+		local enabled = screen:GetPropertyChangedSignal("Enabled"):Connect(sync)
+		local ancestry = shade.AncestryChanged:Connect(sync)
+		shade.Destroying:Connect(function()
+			enabled:Disconnect()
+			ancestry:Disconnect()
+			deactivate()
+		end)
+	end
 	closeButton.Activated:Connect(close)
+	sync()
 end
 
 return ModalInput
