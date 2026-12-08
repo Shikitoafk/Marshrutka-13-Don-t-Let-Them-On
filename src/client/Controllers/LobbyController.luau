@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -15,6 +16,7 @@ local HowToPlay = require(script.Parent.Parent.HowToPlay)
 local DepotPages = require(script.Parent.Parent.DepotPages)
 
 local LobbyController = {}
+local acknowledgeArrival: (() -> ())? = nil
 
 local PANEL_COLOR = Color3.fromRGB(21, 28, 39)
 local ROW_COLOR = Color3.fromRGB(32, 43, 58)
@@ -32,6 +34,35 @@ type LobbyData = {
 	Leader: number?,
 }
 type Progress = { UnlockedNight: number, BestStars: { [string]: number } }
+
+local function getArrivalNight(player: Player): number?
+	local places = Config.PLACE_IDS
+	if RunService:IsStudio() or places.Lobby <= 0 or places.Game <= 0
+		or places.Lobby == places.Game or game.PlaceId ~= places.Game then
+		return nil
+	end
+
+	-- The client checks the arrival payload before sending a boolean. RoundService
+	-- verifies the source place, universe and party independently.
+	local data: unknown = TeleportService:GetLocalPlayerTeleportData()
+	if type(data) ~= "table" then return nil end
+	local departure = data :: { Night: unknown, Host: unknown, Members: unknown }
+	local night, members = departure.Night, departure.Members
+	if type(night) ~= "number" or night % 1 ~= 0 or not Nights[night] or type(members) ~= "table" then
+		return nil
+	end
+	local party = members :: { unknown }
+	if #party < 1 or #party > Config.MAX_PLAYERS_PER_BUS or party[1] ~= departure.Host then
+		return nil
+	end
+	local seen: { [number]: boolean } = {}
+	for index = 1, #party do
+		local id = party[index]
+		if type(id) ~= "number" or id % 1 ~= 0 or id < 1 or seen[id] then return nil end
+		seen[id] = true
+	end
+	return if seen[player.UserId] then night else nil
+end
 
 local function roundCorners(gui: GuiObject, radius: number)
 	local corner = Instance.new("UICorner")
@@ -276,6 +307,7 @@ function LobbyController:Start()
 		return
 	end
 
+	local arrivalNight = getArrivalNight(localPlayer)
 	local state = "Lobby"
 	local readyByUserId: ReadyByUserId = {}
 	local requestedReady: boolean? = nil
@@ -399,12 +431,14 @@ function LobbyController:Start()
 		local previousState = state
 		state = nextState
 		screen.Enabled = state == "Lobby" or state == "Countdown"
+		if not screen.Enabled then arrivalNight = nil end
+		title.Text = Strings.get(if arrivalNight then "lobby.arrival" else "lobby.title")
 		leaderId = if data then data.Leader else nil
 		local nextNight = if data then data.Night else nil
 		if type(nextNight) == "number" and Nights[nextNight] then
 			selectedNight = nextNight
 		elseif nextState == "Lobby" then
-			selectedNight = 1
+			selectedNight = arrivalNight or 1
 		end
 		readyByUserId = if screen.Enabled and data and type(data.Ready) == "table" then data.Ready else {}
 		if not screen.Enabled or (readyByUserId[localUserId] == true) == requestedReady then
@@ -481,9 +515,8 @@ function LobbyController:Start()
 
 	local lobbyReady = Remotes.Event("LobbyReady")
 	Remotes.Event("RoundState").OnClientEvent:Connect(applyRoundState)
-	readyButton.Activated:Connect(function()
+	local function requestReady(value: boolean)
 		if not screen.Enabled or requestedReady ~= nil then return end
-		local value = readyByUserId[localUserId] ~= true
 		requestedReady = value
 		readyRequest += 1
 		local request = readyRequest
@@ -495,7 +528,21 @@ function LobbyController:Start()
 				updateReadyButton()
 			end
 		end)
+	end
+	readyButton.Activated:Connect(function()
+		requestReady(readyByUserId[localUserId] ~= true)
 	end)
+	if arrivalNight then
+		acknowledgeArrival = function()
+			if arrivalNight and readyByUserId[localUserId] ~= true then requestReady(true) end
+		end
+	end
+end
+
+function LobbyController:AfterStart()
+	local acknowledge = acknowledgeArrival
+	acknowledgeArrival = nil
+	if acknowledge then acknowledge() end
 end
 
 return LobbyController

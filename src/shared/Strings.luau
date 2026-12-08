@@ -71,6 +71,7 @@ local catalog: { [string]: Translation } = {
 	["ending.bad.depot"] = { en = "Depot. A new conductor is reading the rules…", ru = "Депо. Новенький читает правила…" },
 	["ending.bad.yours"] = { en = "…written in your hand.", ru = "…написанные твоим почерком." },
 	["lobby.title"] = { en = "Depot", ru = "Депо" },
+	["lobby.arrival"] = { en = "Joining trip", ru = "Вход в рейс" },
 	["lobby.ready"] = { en = "Ready", ru = "Готов" },
 	["lobby.waiting"] = { en = "Waiting", ru = "Ждёт" },
 	["lobby.waiting_players"] = { en = "Waiting for players", ru = "Ожидание игроков" },
