@@ -120,30 +120,35 @@ end
 
 -- Сколько ночей открыто у игрока. Studio: Workspace.StudioAllNights = true — открыты все (профиль в Studio «в памяти»,
 -- там открыта только ночь 1, а события ночей 2–5 надо проверять). Без DataService — в Studio все, в игре только первая.
-local function unlockedNight(player: Player): number
+local function unlockedNight(player: Player): number?
 	if RunService:IsStudio() and Workspace:GetAttribute("StudioAllNights") == true then
 		return #Nights
 	end
 	local data = registry.DataService
-	if data and data.GetUnlockedNight then
-		local ok, night = pcall(data.GetUnlockedNight, data, player)
-		return if ok and type(night) == "number" then math.clamp(math.floor(night), 1, #Nights) else 1
-	end
-	return if RunService:IsStudio() then #Nights else 1
+	local profile = data and data:GetProfile(player)
+	return if profile then profile.UnlockedNight elseif not data and RunService:IsStudio() then #Nights else nil
 end
 
 -- RoundService: у лобби новый лидер. Выбор сохраняется между рейсами, но не выше открытой у нового лидера.
--- Синхронно (B08): GetUnlockedNight профиль не ждёт (не загружен — 1), поэтому отсчёт стартует уже с проверенной ночью.
+-- Синхронно (B08): смена лидера не ждёт DataStore.
 -- RoundService сам разошлёт RoundState после смены лидера.
 function NightService:OnLeaderChanged(leader: Player?)
 	if leader then
-		selected = math.min(selected, unlockedNight(leader))
+		selected = math.min(selected, unlockedNight(leader) or 1)
 	end
 end
 
--- L01: ночь компании из TeleportData. Данным не верим — не выше открытой у хозяина (его профиль уже должен быть загружен).
-function NightService:SetNight(night: number, host: Player)
-	selected = math.clamp(math.floor(night), 1, unlockedNight(host))
+-- L01: подтверждаем именно ночь, выбранную в депо, по загруженному профилю хозяина.
+function NightService:SetNight(night: number, host: Player): boolean?
+	local unlocked = unlockedNight(host)
+	if not unlocked then
+		return nil -- профиль ещё недоступен
+	end
+	if night ~= math.floor(night) or night < 1 or night > #Nights or night > unlocked then
+		return false
+	end
+	selected = night
+	return true
 end
 
 local function sendInfo(player: Player)
@@ -253,11 +258,10 @@ function NightService:Start()
 			return
 		end
 		local round = registry.RoundService
-		if not round or round:GetLeader() ~= player or night > unlockedNight(player) then
+		if not round or round:GetLeader() ~= player then
 			return
 		end
-		if round:GetLeader() == player and selected ~= night then -- пока ждали профиль, лидер мог смениться
-			selected = night
+		if selected ~= night and self:SetNight(night, player) then
 			round:Broadcast()
 		end
 	end)
