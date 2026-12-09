@@ -120,7 +120,11 @@ function Depot:Start()
 		bay.door.Transparency, bay.door.CastShadow = 1, false
 	end
 	hideSpawnSurface(spawn)
-	if floor.CanCollide then hideTemplateSpawn(floor) end
+	if floor.CanCollide then
+		-- The depot floor supports players. Keep this pad enabled for spawning.
+		spawn.CanCollide, spawn.CanQuery = false, false
+		hideTemplateSpawn(floor)
+	end
 	floor.Color, floor.Material = Color3.fromRGB(105, 107, 106), Enum.Material.Concrete
 end
 
