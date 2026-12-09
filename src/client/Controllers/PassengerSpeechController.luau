@@ -1,6 +1,7 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local findPassenger = require(script.Parent.Parent.FindPassenger)
 
@@ -11,7 +12,19 @@ local Strings = require(Shared:WaitForChild("Strings"))
 local PassengerSpeechController = {}
 local BUBBLE_TIME = 3.5
 local REPLICATION_WAIT = 0.9
-type Message = { bubble: BillboardGui? }
+local MAX_DISTANCE = 28
+local MAX_PENDING = 6
+local MAX_WAIT = 3 * BUBBLE_TIME
+
+type Message = { id: string?, head: BasePart?, line: string, queuedAt: number }
+type Display = { message: Message, bubble: BillboardGui?, caption: TextLabel?, endsAt: number }
+
+local pending: { Message } = {}
+local active: Display? = nil
+local inspectedId: string? = nil
+local inspectionCaption: TextLabel? = nil
+local running = false
+local worker: RBXScriptConnection? = nil
 
 local function getHead(id: string): BasePart?
 	local map = Workspace:FindFirstChild("Map")
@@ -26,9 +39,9 @@ local function createBubble(head: BasePart, line: string): BillboardGui
 	bubble.Name = "PassengerSpeech"
 	bubble.AutoLocalize = false
 	bubble.AlwaysOnTop = true
-	bubble.MaxDistance = 28
+	bubble.MaxDistance = MAX_DISTANCE
 	bubble.StudsOffsetWorldSpace = Vector3.new(0, head.Size.Y / 2 + 0.9, 0)
-	bubble.Size = UDim2.fromScale(5.8, 1.35)
+	bubble.Size = UDim2.fromScale(5.3, 1.3)
 
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)
@@ -57,57 +70,131 @@ local function createBubble(head: BasePart, line: string): BillboardGui
 	return bubble
 end
 
+local function clearDisplay()
+	local display = active
+	active = nil
+	if not display then return end
+	if display.bubble then display.bubble:Destroy() end
+	if display.caption then
+		display.caption.Visible = false
+		display.caption.Text = ""
+	end
+end
+
+local function update(now: number)
+	local display = active
+	if display and (now >= display.endsAt or (display.bubble and not display.bubble:IsDescendantOf(Workspace))) then
+		clearDisplay()
+	end
+	for index = #pending, 1, -1 do
+		if now - pending[index].queuedAt >= MAX_WAIT then table.remove(pending, index) end
+	end
+	if active then return end
+
+	local camera = Workspace.CurrentCamera
+	for index, message in pending do
+		local caption = inspectionCaption
+		if caption then
+			if message.id ~= inspectedId then continue end
+			caption.Text = message.line
+			caption.Visible = true
+			active = { message = message, caption = caption, endsAt = now + BUBBLE_TIME }
+		else
+			local head = message.head
+			if not head or not head:IsDescendantOf(Workspace) then
+				head = if message.id then getHead(message.id) else nil
+				message.head = head
+			end
+			if not head then
+				if now - message.queuedAt < REPLICATION_WAIT then break end
+				continue
+			end
+			if not camera or (head.Position - camera.CFrame.Position).Magnitude > MAX_DISTANCE then continue end
+			local _, onScreen = camera:WorldToViewportPoint(head.Position)
+			if not onScreen then continue end
+			active = { message = message, bubble = createBubble(head, message.line), endsAt = now + BUBBLE_TIME }
+		end
+		table.remove(pending, index)
+		break
+	end
+
+	if not active and #pending == 0 and worker then
+		worker:Disconnect()
+		worker = nil
+	end
+end
+
+local function refresh()
+	if not worker then
+		local nextUpdate = 0
+		worker = RunService.Heartbeat:Connect(function()
+			local now = os.clock()
+			if now >= nextUpdate then
+				nextUpdate = now + 0.1
+				update(now)
+			end
+		end)
+	end
+	update(os.clock())
+end
+
+function PassengerSpeechController.setInspection(id: string?, caption: TextLabel?)
+	if inspectedId == id and inspectionCaption == caption then return end
+	inspectedId, inspectionCaption = id, caption
+	local display = active
+	if display then
+		clearDisplay()
+		-- Keep a boarding line for after the ticket closes. Keep the selected line for the ticket itself.
+		if caption and display.bubble and display.message.id then
+			table.insert(pending, 1, display.message)
+		end
+	end
+	refresh()
+end
+
 function PassengerSpeechController.showLocal(head: BasePart, key: string): boolean
-	if not head.Parent or head:FindFirstChild("PassengerSpeech") then return false end
-	local bubble = createBubble(head, Strings.get(key))
-	task.delay(BUBBLE_TIME, function() bubble:Destroy() end)
+	if not running or active or #pending > 0 or inspectionCaption or not head:IsDescendantOf(Workspace) then return false end
+	local now = os.clock()
+	local id = if head.Parent then head.Parent:GetAttribute("PassengerId") else nil
+	table.insert(pending, { id = if type(id) == "string" then id else nil, head = head, line = Strings.get(key), queuedAt = now })
+	refresh()
 	return true
 end
 
 function PassengerSpeechController:Start()
-	local running = false
-	local messages: { [string]: Message } = {}
-
-	local function clear(id: string)
-		local old = messages[id]
-		messages[id] = nil
-		if old and old.bubble then old.bubble:Destroy() end
-	end
-
 	Remotes.Event("RoundState").OnClientEvent:Connect(function(state: string)
 		running = state == "Running"
 		if not running then
-			for id in messages do clear(id) end
+			table.clear(pending)
+			clearDisplay()
+			inspectedId, inspectionCaption = nil, nil
+			refresh()
 		end
 	end)
-	Remotes.Event("PassengerLeft").OnClientEvent:Connect(clear)
+	Remotes.Event("PassengerLeft").OnClientEvent:Connect(function(id: string)
+		for index = #pending, 1, -1 do
+			if pending[index].id == id then table.remove(pending, index) end
+		end
+		if active and active.message.id == id then clearDisplay() end
+		refresh()
+	end)
 	Remotes.Event("PassengerSpeak").OnClientEvent:Connect(function(id: unknown, key: unknown)
 		if not running or type(id) ~= "string" or type(key) ~= "string" or not string.match(key, "^line%.") then return end
 		local line = Strings.get(key)
 		if line == key then return end
 
-		clear(id)
-		local message: Message = {}
-		messages[id] = message
-		local deadline = os.clock() + REPLICATION_WAIT
-		-- Реплика при посадке может прийти раньше модели или головы пассажира.
-		while messages[id] == message do
-			local head = getHead(id)
-			if head then
-				local localBubble = head:FindFirstChild("PassengerSpeech")
-				if localBubble and localBubble:IsA("BillboardGui") then localBubble:Destroy() end
-				message.bubble = createBubble(head, line)
-				task.delay(BUBBLE_TIME, function()
-					if messages[id] == message then clear(id) end
-				end)
-				return
-			end
-			if os.clock() >= deadline then
-				clear(id)
-				return
-			end
-			task.wait(0.1)
+		local message = { id = id, line = line, queuedAt = os.clock() }
+		if id == inspectedId then
+			clearDisplay()
+			table.insert(pending, 1, message)
+		else
+			table.insert(pending, message)
 		end
+		if #pending > MAX_PENDING then
+			local first = pending[1]
+			table.remove(pending, if first.id == inspectedId then 2 else 1)
+		end
+		refresh()
 	end)
 end
 

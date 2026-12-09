@@ -12,6 +12,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Strings = require(Shared:WaitForChild("Strings"))
 local ModalInput = require(script.Parent.Parent.ModalInput)
+local PassengerSpeech = require(script.Parent.PassengerSpeechController)
 local Flashlight = require(script.Flashlight)
 local Mirror = require(script.Mirror)
 local StudioPreview = require(script.StudioPreview)
@@ -268,7 +269,7 @@ function ConductorController:Start()
 	local dialogTitle = label(dialogPanel, "", UDim2.fromScale(0.06, 0.075), UDim2.fromScale(0.88, 0.22))
 	local dialogBody = label(dialogPanel, "", UDim2.fromScale(0.06, 0.31), UDim2.fromScale(0.88, 0.33))
 	dialogBody.TextWrapped = true
-	local coin = label(dialogPanel, "", UDim2.fromScale(0.72, 0.28), UDim2.fromScale(0.18, 0.28))
+	local coin = label(dialogPanel, "", UDim2.fromScale(0.72, 0.22), UDim2.fromScale(0.18, 0.22))
 	coin.BackgroundTransparency = 0
 	coin.BackgroundColor3 = Color3.fromRGB(178, 134, 58)
 	coin.TextColor3 = PANEL
@@ -279,10 +280,16 @@ function ConductorController:Start()
 	local coinAspect = Instance.new("UIAspectRatioConstraint")
 	coinAspect.AspectRatio = 1
 	coinAspect.Parent = coin
-	local coinCaption = label(dialogPanel, "", UDim2.fromScale(0.6, 0.53), UDim2.fromScale(0.36, 0.17))
+	local coinCaption = label(dialogPanel, "", UDim2.fromScale(0.6, 0.41), UDim2.fromScale(0.36, 0.13))
 	coinCaption.TextColor3 = PANEL
 	coinCaption.TextWrapped = true
 	coinCaption.Visible = false
+	local ticketSpeech = label(dialogPanel, "", UDim2.fromScale(0.06, 0.55), UDim2.fromScale(0.88, 0.14))
+	ticketSpeech.Name = "TicketSpeech"
+	ticketSpeech.TextColor3 = PANEL
+	ticketSpeech.Font = Enum.Font.GothamMedium
+	ticketSpeech.TextWrapped = true
+	ticketSpeech.Visible = false
 	local dialogClose = button(dialogPanel, "CloseDialog", Strings.get("ui.close"), UDim2.fromScale(0.055, 0.94), UDim2.fromScale(0.89, 0.23))
 	local confirm = button(dialogPanel, "ConfirmEject", Strings.get("conductor.eject"), UDim2.fromScale(0.52, 0.94), UDim2.fromScale(0.425, 0.23))
 	confirm.BackgroundColor3 = Color3.fromRGB(116, 49, 47)
@@ -403,6 +410,7 @@ function ConductorController:Start()
 	local function closeDialog()
 		dialogTarget = nil
 		dialog.Visible = false
+		PassengerSpeech.setInspection(nil, nil)
 		updatePromptVisibility()
 	end
 
@@ -422,6 +430,8 @@ function ConductorController:Start()
 		dialogPanel.BackgroundColor3 = PAPER
 		dialogTitle.TextColor3 = PANEL
 		dialogTitle.Text = Strings.get("conductor.ticket")
+		dialogTitle.Position = UDim2.fromScale(0.06, 0.035)
+		dialogTitle.Size = UDim2.fromScale(0.88, 0.17)
 		dialogBody.TextColor3 = PANEL
 		dialogBody.Text = Strings.get("conductor.ticket_details", { route = data.Route, date = data.Date })
 		local coinKey = data.Coin
@@ -433,12 +443,14 @@ function ConductorController:Start()
 			coin.BackgroundColor3 = if coinKey == "coin.tenge_100" then Color3.fromRGB(193, 158, 81) else Color3.fromRGB(159, 150, 128)
 			coinCaption.Text = Strings.get(coinKey)
 		end
-		dialogBody.Size = UDim2.fromScale(if coin.Visible then 0.53 else 0.88, 0.33)
+		dialogBody.Position = UDim2.fromScale(0.06, 0.21)
+		dialogBody.Size = UDim2.fromScale(if coin.Visible then 0.53 else 0.88, 0.31)
 		dialogClose.Text = Strings.get("ui.close")
 		dialogClose.Size = UDim2.fromScale(0.89, 0.23)
 		if dispatcher then dispatcher:Action("ticket") end
 		confirm.Visible = false
 		dialog.Visible = true
+		PassengerSpeech.setInspection(id, ticketSpeech)
 		updatePromptVisibility()
 	end
 
@@ -449,8 +461,11 @@ function ConductorController:Start()
 		dialogPanel.BackgroundColor3 = PANEL
 		dialogTitle.TextColor3 = TEXT
 		dialogTitle.Text = Strings.get("conductor.eject_title")
+		dialogTitle.Position = UDim2.fromScale(0.06, 0.075)
+		dialogTitle.Size = UDim2.fromScale(0.88, 0.22)
 		dialogBody.TextColor3 = TEXT
 		dialogBody.Text = Strings.get("conductor.eject_confirm")
+		dialogBody.Position = UDim2.fromScale(0.06, 0.31)
 		dialogBody.Size = UDim2.fromScale(0.88, 0.33)
 		coin.Visible, coinCaption.Visible = false, false
 		dialogClose.Text = Strings.get("ui.cancel")
