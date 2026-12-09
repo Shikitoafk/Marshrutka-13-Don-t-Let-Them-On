@@ -483,8 +483,13 @@ function RoundService:Start()
 		end
 		roundState:FireClient(player, state, snapshot())
 		local nights = registry.NightService
-		if state == "Running" and nights and table.find(riders, player) then
-			nights:SendInfo(player)
+		if state == "Running" and table.find(riders, player) then
+			if nights then
+				nights:SendInfo(player)
+			end
+			if clientReady[player] then
+				route:SendStop(player)
+			end
 		end
 	end
 
@@ -539,17 +544,26 @@ function RoundService:Start()
 				return
 			end
 			if not partyStarted then
+				-- Подтверждение прибытия действует до выхода игрока.
+				if not isReady or clientReady[player] then
+					return
+				end
 				lastReadyAt[player] = time()
-				clientReady[player] = isReady
-				ready[tostring(player.UserId)] = if isReady then true else nil
+				clientReady[player] = true
+				ready[tostring(player.UserId)] = true
 				broadcast()
 				return
 			end
-			local wasReady = clientReady[player]
-			clientReady[player] = true
-			if not wasReady or state == "Running" then
-				lastReadyAt[player] = time()
-				welcome(player)
+			if isReady then
+				local firstAck = not clientReady[player]
+				clientReady[player] = true
+				if state == "Running" or (state == "Results" and firstAck) then
+					lastReadyAt[player] = time()
+					welcome(player)
+					return
+				end
+				-- В Lobby и Countdown это уже голос за следующий рейс.
+			elseif not clientReady[player] then
 				return
 			end
 		end
