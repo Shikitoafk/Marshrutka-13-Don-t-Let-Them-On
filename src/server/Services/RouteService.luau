@@ -55,6 +55,7 @@ local openedMask = function(): number return 0 end
 local holdDoorsNow = function(_seconds: number) end
 local setStalledNow = function(_on: boolean) end
 local addFakeStopNow = function(_leg: number, _onOpened: () -> ()): CFrame? return nil end
+local sendStopNow = function(_player: Player) end
 
 -- V13: фальшивая остановка посреди перегона leg (между остановками leg и leg+1). Автопилот стоит FAKE_STOP_WAIT с и дверей
 -- не открывает; открыли двери рядом с ней — onOpened (один раз). Её нет в расписании — B13 за проезд не штрафует.
@@ -81,6 +82,11 @@ end
 -- Начать рейс с места, где стоит автобус (после ResetRun — с начала маршрута).
 function RouteService:StartRun()
 	startRun()
+end
+
+-- Повторить последнюю остановку одному клиенту после его подтверждения готовности.
+function RouteService:SendStop(player: Player)
+	sendStopNow(player)
 end
 
 -- Вернуть автобус на старт для нового рейса. Только когда в салоне никого: автобус переносится телепортом.
@@ -314,12 +320,12 @@ function RouteService:Start()
 		doorsSignal:Fire(open)
 	end
 
-	-- Зашедший посреди рейса сразу видит, какая остановка.
-	Players.PlayerAdded:Connect(function(player)
+	sendStopNow = function(player: Player)
 		if lastStop then
 			stopChanged:FireClient(player, lastStop.index, lastStop.name, lastPhase)
 		end
-	end)
+	end
+	Players.PlayerAdded:Connect(sendStopNow)
 
 	local allowInput = RateLimit.new(DRIVER_INPUT_RATE)
 	local allowDoors = RateLimit.new(DRIVER_BUTTON_RATE)
