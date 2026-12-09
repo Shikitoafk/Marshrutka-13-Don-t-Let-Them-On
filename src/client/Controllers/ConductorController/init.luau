@@ -16,6 +16,7 @@ local PassengerSpeech = require(script.Parent.PassengerSpeechController)
 local Flashlight = require(script.Flashlight)
 local Mirror = require(script.Mirror)
 local StudioPreview = require(script.StudioPreview)
+local CabinCamera = require(script.CabinCamera)
 
 local ConductorController = {}
 
@@ -25,6 +26,7 @@ local TEXT = Color3.fromRGB(250, 244, 231)
 local AMBER = Color3.fromRGB(246, 198, 110)
 local PAPER = Color3.fromRGB(240, 221, 175)
 local CABIN_REFRESH = 0.1 -- Частота обновления модели салона и подсказок фонаря.
+local CAMERA_STEP = "MarshrutkaConductorCabin"
 
 type Target = { model: Model, part: BasePart, id: string, ticket: ProximityPrompt, eject: ProximityPrompt }
 type Tool = "Ticket" | "Flashlight"
@@ -618,6 +620,12 @@ function ConductorController:Start()
 		end
 		screen.Enabled = enabled
 		if enabled then
+			if not previewMode then
+				RunService:BindToRenderStep(CAMERA_STEP, Enum.RenderPriority.Camera.Value + 1, function()
+					local character = player.Character
+					CabinCamera.keepInside(Workspace.CurrentCamera, getBus(), character, getRoot(character))
+				end)
+			end
 			flashlight.setActive(true, player)
 			refreshCabin()
 			local elapsed = 0
@@ -637,6 +645,7 @@ function ConductorController:Start()
 				end
 			end)
 		else
+			RunService:UnbindFromRenderStep(CAMERA_STEP)
 			if tickConnection then
 				tickConnection:Disconnect()
 				tickConnection = nil
