@@ -177,7 +177,7 @@ function ResultsController:Start()
 	rating.LayoutOrder = 1
 	rating.TextColor3 = AMBER
 	local metrics = Instance.new("Frame")
-	metrics.LayoutOrder = 2
+	metrics.LayoutOrder = 3
 	metrics.Size = UDim2.new(1, 0, 0, 100)
 	metrics.BackgroundTransparency = 1
 	metrics.Parent = body
@@ -186,14 +186,15 @@ function ResultsController:Start()
 	local mistakes = metric(metrics, "Mistakes", Strings.get("results.mistakes"), 0.06, 52)
 	local stops = metric(metrics, "StopsReached", Strings.get("results.stops"), 0.51, 52)
 	local unlock = label(body, "NightUnlocked", UDim2.fromScale(0, 0), UDim2.new(1, -12, 0, 20), 17)
-	unlock.LayoutOrder = 3
+	unlock.LayoutOrder = 4
 	unlock.TextColor3 = AMBER
 	local storyNote = label(body, "StoryNote", UDim2.fromScale(0, 0), UDim2.new(1, -14, 0, 0), 17)
 	storyNote.Visible = false
 	local quests = label(body, "QuestProgress", UDim2.fromScale(0, 0), UDim2.new(1, -14, 0, 0), 16)
 	local badges = label(body, "NewBadges", UDim2.fromScale(0, 0), UDim2.new(1, -14, 0, 0), 16)
 	for index, line in { storyNote, quests, badges } do
-		line.LayoutOrder = 3 + index
+		-- Keep the note ahead of the statistics when a notice shortens the scroll window.
+		line.LayoutOrder = if line == storyNote then 2 else 3 + index
 		line.TextScaled = false
 		line.TextSize = 14
 		line.AutomaticSize = Enum.AutomaticSize.Y
