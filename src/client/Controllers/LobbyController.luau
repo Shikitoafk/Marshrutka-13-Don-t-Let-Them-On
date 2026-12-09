@@ -308,6 +308,7 @@ function LobbyController:Start()
 	end
 
 	local arrivalNight = getArrivalNight(localPlayer)
+	local arrivalRetry = false
 	local state = "Lobby"
 	local readyByUserId: ReadyByUserId = {}
 	local requestedReady: boolean? = nil
@@ -398,11 +399,14 @@ function LobbyController:Start()
 
 	local function updateReadyButton()
 		local isReady = readyByUserId[localUserId] == true
-		local waiting = requestedReady ~= nil
+		local joining = arrivalNight ~= nil
+		local waiting = requestedReady ~= nil or (joining and (not arrivalRetry or isReady))
+		local secondary = waiting or (isReady and not joining)
 		readyButton.Interactable = not waiting
-		readyButton.Text = Strings.get(if waiting then "meta.loading" elseif isReady then "lobby.unready" else "lobby.ready")
-		readyButton.BackgroundColor3 = if waiting or isReady then ROW_COLOR else AMBER_COLOR
-		readyButton.TextColor3 = if waiting or isReady then TEXT_COLOR else PANEL_COLOR
+		readyButton.Text = Strings.get(if waiting then (if joining then "lobby.arrival" else "meta.loading")
+			elseif isReady and not joining then "lobby.unready" else "lobby.ready")
+		readyButton.BackgroundColor3 = if secondary then ROW_COLOR else AMBER_COLOR
+		readyButton.TextColor3 = if secondary then TEXT_COLOR else PANEL_COLOR
 	end
 
 	local function updateRoster(leavingPlayer: Player?)
@@ -525,12 +529,18 @@ function LobbyController:Start()
 		task.delay(READY_ACK_TIMEOUT, function()
 			if readyRequest == request and requestedReady ~= nil then
 				requestedReady = nil
+				if arrivalNight then arrivalRetry = true end
 				updateReadyButton()
 			end
 		end)
 	end
 	readyButton.Activated:Connect(function()
-		requestReady(readyByUserId[localUserId] ~= true)
+		local isReady = readyByUserId[localUserId] == true
+		if arrivalNight then
+			if arrivalRetry and not isReady then requestReady(true) end
+		else
+			requestReady(not isReady)
+		end
 	end)
 	if arrivalNight then
 		acknowledgeArrival = function()
